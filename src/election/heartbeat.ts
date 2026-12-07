@@ -21,7 +21,8 @@ export interface HeartbeatDeps {
 	uuid: string;
 	roles: HeartbeatRoles;
 	s3: boolean;
-	topics: readonly (string | { topic: string; qos?: number })[];
+	/** Read on every beat (ADR 0016: the live list). */
+	topics: readonly (string | { topic: string; qos?: number })[] | (() => readonly (string | { topic: string; qos?: number })[]);
 	warn: (message: string) => void;
 }
 
@@ -33,7 +34,7 @@ export async function runHeartbeatLoop(
 	await sleep(HEARTBEAT_ONCE_DELAY_MS);
 	while (!signal.aborted) {
 		try {
-			const fields = buildHeartbeatFields(deps.worker, deps.uuid, deps.roles, deps.s3, deps.topics);
+			const fields = buildHeartbeatFields(deps.worker, deps.uuid, deps.roles, deps.s3, typeof deps.topics === 'function' ? deps.topics() : deps.topics);
 			await deps.store.writeHeartbeat(fields);
 		} catch (err) {
 			deps.warn(`heartbeat write failed: ${err instanceof Error ? err.message : String(err)}`);

@@ -134,6 +134,12 @@ export const processModeKey = (): string => 'wis2gc:process-mode';
 // Redis. JSON {status, mode, worker}. Absent = that ARBITER is down.
 export const arbiterHeartbeatKey = (): string => 'wis2gc:arbiter:heartbeat';
 
+// Global replay (ADR 0016), both instance-wide, no expiry. replay-id:
+// the UUID sent as subscriber-id and used in replay/a/wis2/<gr>/<id>/...
+// global-replay: the replay service's centre-id; '' = cleared.
+export const replayIdKey = (): string => 'wis2gc:replay-id';
+export const globalReplayKey = (): string => 'wis2gc:global-replay';
+
 // "Schedule" (657fefb1a3a5afae): ZADD target for a file's scheduled
 // local-disk deletion time, scored by the millis deadline.
 export const cleanerPendingKey = (): string => 'wis2gc:cleaner:pending';

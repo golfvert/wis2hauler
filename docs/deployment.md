@@ -208,6 +208,8 @@ Both modes expose the same command surface to the rest of the app (an `ioredis` 
 - **Single-node** is simplest and is fine for a low-volume national-centre deployment, a dev/staging setup, or a single-replica global-cache deployment where Redis itself doesn't need to survive a node failure independently of the app.
 - **Cluster** is worth the operational overhead when you're running multiple DOWNLOADER/SUBSCRIBER replicas at real global-cache volume and want Redis itself to scale and tolerate a node loss without a manual failover. Every replica across your whole deployment (SUBSCRIBER, DOWNLOADER, CLEANER, REPORTER, REPLAYER alike) must be pointed at the same cluster — there's no partitioning of roles across separate Redis clusters.
 
+**Persistence:** run Redis/Valkey with persistence (RDB or AOF) and without an `allkeys-*` eviction policy. Queues, dedup keys and instance settings (`process-mode`, `global-replay`) live there, and so does the instance replay-id (`wis2gc:replay-id`, ADR 0016): if it is lost, a new one is created and a replay in progress at that moment is lost.
+
 A Redis Cluster needs at least 3 master nodes (plus replicas, if you want automatic failover) to be able to elect a new primary for a lost shard; a single Redis instance has no such requirement but is a single point of failure for the whole deployment's coordination state.
 
 ---

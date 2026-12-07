@@ -266,7 +266,9 @@ The MQTT QoS (`0`, `1` or `2`) of every GB1/GB2 subscription, including those ma
 
 ### `subscriber.mqtt.global-replay` — optional, runtime-settable via `POST /replayer`
 
-When non-null, the heartbeat advertises an extra `replay/a/wis2/<value>/<uuid>/#` topic, used by a `REPLAYER`-triggered replay to get notifications that were missed (see the Global Replay feature in the WIS2 Guide). SUBSCRIBER does **not** subscribe to it by itself: replayed notifications are received only if a `subscribe` pattern matches them. See [`admin-api.md`](admin-api.md#5-replayer-endpoints).
+The Global Replay service's centre-id (e.g. `ca-eccc-msc-global-replay`): one topic level, a URL or a value with `/`, `+`, `#` is a config error. When set, every SUBSCRIBER also subscribes, for each `subscribe` pattern `P`, to `replay/a/wis2/<value>/<replay-id>/P`, where the replay-id is a UUID shared by the instance (Redis `wis2gc:replay-id`). A `REPLAYER`-triggered replay then delivers missed notifications through the normal pipeline (see the Global Replay feature in the WIS2 Guide).
+
+Instance-wide and stored in Redis (`wis2gc:global-replay`): this YAML value is written there **only when Redis has no value yet**. After that, change it with `POST /replayer` (see [`admin-api.md`](admin-api.md#5-replayer-endpoints)); a changed YAML value is ignored while the Redis key exists. ADR 0016.
 
 ---
 

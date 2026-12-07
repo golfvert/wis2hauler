@@ -75,7 +75,7 @@ describe('applySubscriptionGate: runtime subscribe list (ADR 0015)', () => {
 		expect(calls).toEqual([`unsub ${B}`, `sub ${C}`]);
 		expect(connections[0]!.subscribed).toEqual([A, C]);
 		expect(gb1.subscribedTopics.sort()).toEqual([A, C].sort());
-		expect(lines.log[0]).toBe(`SUBSCRIBER: GB1 unsubscribed 1 [${B}], subscribed 1 [${C}] (subscribe list)`);
+		expect(lines.log[0]).toBe(`SUBSCRIBER: GB1 unsubscribed 1 [${B}], subscribed 1 [${C}] (subscribe list / global replay)`);
 	});
 
 	test('steady state and reordering: no operation, nothing logged', async () => {

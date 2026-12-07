@@ -29,7 +29,9 @@ import type { MqttLike } from './mqtt/types.ts';
 import { createHttpServer, type HttpRouter } from './http/router.ts';
 import { RuntimeConfigStore } from './admin/runtime-store.ts';
 import { registerAdminRoutes } from './admin/routes.ts';
-import { abortableSleep, IoredisProcessModeStore, runProcessModeSync, syncProcessModeOnce, type ProcessModeStore, type ProcessModeSyncDeps } from './admin/process-mode.ts';
+import { abortableSleep, IoredisProcessModeStore, runProcessModeSync, syncProcessModeOnce, type InstanceStateStore, type ProcessModeStore, type ProcessModeSyncDeps } from './admin/process-mode.ts';
+import { replayPatterns, syncReplayStateOnce, type ReplayStateStore, type ReplaySyncDeps } from './admin/replay-state.ts';
+import type { HeartbeatTopicSource } from './election/run.ts';
 import { createRedisConnection, type RedisConnection } from './redis/ioredis-store.ts';
 import { IoredisDownloaderStore } from './redis/ioredis-downloader-store.ts';
 import type { DownloaderStore } from './downloader/store.ts';
@@ -90,8 +92,9 @@ export interface RoleRunners {
 	downloader: (config: Config, log: typeof console, signal: AbortSignal, publishClients: MqttLike[], logSink?: LogSink, gate?: LevelGate, halted?: () => boolean) => Promise<void>;
 	cleaner: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string, logSink?: LogSink, gate?: LevelGate) => Promise<void>;
 	reporter: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string, router: HttpRouter, logSink?: LogSink, gate?: LevelGate) => Promise<void>;
-	replayer: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string, router: HttpRouter, runtimeStore: RuntimeConfigStore) => Promise<void>;
-	heartbeat: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string) => Promise<void>;
+	replayer: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string, router: HttpRouter, runtimeStore: RuntimeConfigStore, replayStore: ReplayStateStore) => Promise<void>;
+	// topicSource: the live subscribe list + replay state (ADR 0016), read on every beat.
+	heartbeat: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string, topicSource: () => HeartbeatTopicSource) => Promise<void>;
 	// ARBITER (ADR 0014): writes the instance's mode through the same
 	// process-mode store /set uses, and mirrors it into runtimeStore.
 	arbiter: (config: Config, log: typeof console, signal: AbortSignal, runtimeStore: RuntimeConfigStore, processModeStore: ProcessModeStore) => Promise<void>;
@@ -107,7 +110,8 @@ export interface RoleRunners {
 	// Instance-wide process-mode store (ADR 0014). Required for the same
 	// reason as connectMqtt: a test must say explicitly that it doesn't
 	// want a real Redis.
-	processModeStore: (config: Config) => ProcessModeStore;
+	// Also holds the instance replay state (ADR 0016) on the same connection.
+	processModeStore: (config: Config) => InstanceStateStore;
 }
 
 export const defaultRunners: RoleRunners = {
@@ -257,12 +261,33 @@ export async function main(
 	signal.addEventListener('abort', () => syncAbort.abort(), { once: true });
 	const processModeDeps: ProcessModeSyncDeps = { store: processModeStore, runtime: runtimeStore, log: processModeLog, sleep: (ms) => abortableSleep(ms, syncAbort.signal) };
 	await syncProcessModeOnce(processModeDeps);
+	// Global replay (ADR 0016): seed global-replay from the YAML only when
+	// Redis has none (the runtime value wins), and read global-replay and
+	// the replay-id before SUBSCRIBER subscribes. Same connection and
+	// poll as process-mode; a failure is retried by the poll.
+	const yamlGlobalReplay = config.subscriber?.mqtt['global-replay'];
+	const replayDeps: ReplaySyncDeps = {
+		store: processModeStore,
+		runtime: runtimeStore,
+		log: processModeLog,
+		ensureId: roles.includes('SUBSCRIBER') || roles.includes('REPLAYER'),
+		...(typeof yamlGlobalReplay === 'string' ? { pendingSeed: yamlGlobalReplay } : {}),
+	};
+	await syncReplayStateOnce(replayDeps);
+	processModeDeps.replay = replayDeps;
+	const currentReplayPatterns = (): string[] => replayPatterns(runtimeStore.subscribeView(), runtimeStore.getGlobalReplay(), runtimeStore.getReplayId());
+	const heartbeatTopicSource = (): HeartbeatTopicSource => ({
+		subscribe: runtimeStore.subscribeView(),
+		globalReplay: runtimeStore.getGlobalReplay(),
+		replayId: runtimeStore.getReplayId(),
+	});
 	const halted = (): boolean => runtimeStore.getProcessMode() === 'halt';
 	const subscriberLive: SubscriberLive = {
 		halted,
 		subscribe: () => runtimeStore.subscribeView(),
 		exclude: () => runtimeStore.excludeView(),
 		override: () => runtimeStore.overrideView(),
+		replay: currentReplayPatterns,
 	};
 
 	const processUuid = randomUUID();
@@ -367,7 +392,7 @@ export async function main(
 	rolePromises.push(
 		(async () => {
 			try {
-				await runners.heartbeat(config, heartbeatLog, signal, processUuid);
+				await runners.heartbeat(config, heartbeatLog, signal, processUuid, heartbeatTopicSource);
 			} catch (err) {
 				heartbeatLog.error(`HEARTBEAT failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
 				throw err;
@@ -424,7 +449,7 @@ export async function main(
 			(async () => {
 				replayerLog.log('REPLAYER role starting.');
 				try {
-					await runners.replayer(config, replayerLog, signal, processUuid, httpHandle.router, runtimeStore);
+					await runners.replayer(config, replayerLog, signal, processUuid, httpHandle.router, runtimeStore, processModeStore);
 					replayerLog.log('REPLAYER role stopped.');
 				} catch (err) {
 					replayerLog.error(`REPLAYER role failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);

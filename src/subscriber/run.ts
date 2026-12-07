@@ -69,6 +69,8 @@ export interface SubscriberLive {
 	subscribe: () => readonly string[];
 	exclude: () => readonly string[];
 	override: () => readonly OverrideRule[];
+	/** ADR 0016: replay/a/wis2/<global-replay>/<replay-id>/<pattern> per subscribe pattern; [] when global replay is off. */
+	replay?: () => readonly string[];
 }
 
 // GB2's fixed per-message ingest delay (flows.json node 68d4df2b43657354).
@@ -99,6 +101,9 @@ export async function runSubscriber(
 	const subscribeTopics = live?.subscribe ?? (() => sub.mqtt.subscribe);
 	const baseExclude = live?.exclude ?? (() => sub.mqtt.exclude ?? []);
 	const override = live?.override ?? (() => sub.mqtt.override);
+	const replayTopics = live?.replay ?? (() => []);
+	// What the gate keeps subscribed: the subscribe list plus its replay patterns.
+	const wantedTopics = (): readonly string[] => [...subscribeTopics(), ...replayTopics()];
 	// One shared exclude list for BOTH GB1 and GB2 -- see this file's
 	// header comment. global-cache mode on: add the recommended-topic
 	// exemption (this replica IS a Global Cache, so recommended data is
@@ -152,7 +157,8 @@ export async function runSubscriber(
 	// subscribe at all; runSubscriptionGate below subscribes on 'run'.
 	const qos = subscribeQos(sub.mqtt);
 	const startHalted = halted();
-	const startTopics = [...new Set(subscribeTopics())];
+	const startTopics = [...new Set(wantedTopics())];
+	const startReplay = replayTopics().length;
 	const gated: GatedConnection[] = [];
 	for (let i = 0; i < upstreamClients.length; i++) {
 		const label = `GB${i + 1}`;
@@ -182,7 +188,7 @@ export async function runSubscriber(
 		log.log(
 			startHalted
 				? `SUBSCRIBER: ${label} not subscribed (process-mode halt)`
-				: `SUBSCRIBER: ${label} subscribed to ${startTopics.length} subscribe pattern(s) at QoS ${qos}`,
+				: `SUBSCRIBER: ${label} subscribed to ${startTopics.length - startReplay} subscribe pattern(s)${startReplay > 0 ? ` + ${startReplay} replay pattern(s)` : ''} at QoS ${qos}`,
 		);
 	}
 
@@ -241,7 +247,7 @@ export async function runSubscriber(
 	log.log('SUBSCRIBER: consumer loop starting');
 	await Promise.all([
 		runConsumerLoop(consumerDeps, signal),
-		runSubscriptionGate({ connections: gated, topics: subscribeTopics, qos, halted, log, sleep: (ms) => abortableSleep(ms, signal) }, signal),
+		runSubscriptionGate({ connections: gated, topics: wantedTopics, qos, halted, log, sleep: (ms) => abortableSleep(ms, signal) }, signal),
 	]);
 	log.log('SUBSCRIBER: shutdown signalled');
 

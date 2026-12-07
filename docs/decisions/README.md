@@ -25,4 +25,4 @@ Copy `template.md` for a new one; number sequentially.
 | 0013 | Rename `overridelist` to `override` | accepted |
 | 0014 | ARBITER role: static master/backup across two disjoint instances | accepted |
 | 0015 | Apply runtime `subscribe` / `exclude` / `override` changes live | accepted |
-| 0016 | Make global replay work: shared replay-id, replay subscription, live topics | proposed |
+| 0016 | Make global replay work: shared replay-id, replay subscription, live topics | accepted |

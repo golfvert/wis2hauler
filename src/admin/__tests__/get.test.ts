@@ -101,4 +101,11 @@ describe('buildGetResponse — deprecated whitelist/blacklist keys (ADR 0012)', 
 		expect('whitelist' in result.body).toBe(false);
 		expect('blacklist' in result.body).toBe(false);
 	});
+
+	test('replay-id: the synced instance value (ADR 0016)', async () => {
+		const { activeRoles, ctx: c } = ctx();
+		expect((await buildGetResponse(GET_FIELDS, activeRoles, c, 'replay-id')).body).toEqual({ 'replay-id': null });
+		c.store.setReplayId('0b9a2c4e-1f3d-4a5b-8c6d-7e8f9a0b1c2d');
+		expect((await buildGetResponse(GET_FIELDS, activeRoles, c, 'replay-id')).body).toEqual({ 'replay-id': '0b9a2c4e-1f3d-4a5b-8c6d-7e8f9a0b1c2d' });
+	});
 });

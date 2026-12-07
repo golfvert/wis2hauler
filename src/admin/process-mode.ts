@@ -19,7 +19,10 @@
 import type { ProcessMode } from '../config/runtime.ts';
 import type { RuntimeConfigStore } from './runtime-store.ts';
 import type { RedisConnection } from '../redis/ioredis-store.ts';
-import { processModeKey } from '../wis2/redis-keys.ts';
+import { randomUUID } from 'node:crypto';
+import { processModeKey, replayIdKey, globalReplayKey } from '../wis2/redis-keys.ts';
+import type { ReplayStateStore, ReplaySyncDeps } from './replay-state.ts';
+import { syncReplayStateOnce } from './replay-state.ts';
 import { withTimeout } from '../redis/with-timeout.ts';
 
 export interface ProcessModeStore {
@@ -51,7 +54,10 @@ export function parseProcessMode(raw: unknown): ProcessMode | null {
 	return raw === 'run' || raw === 'halt' ? raw : null;
 }
 
-export class IoredisProcessModeStore implements ProcessModeStore {
+/** The one instance-state connection every replica opens: process-mode (ADR 0014) and global replay (ADR 0016). */
+export type InstanceStateStore = ProcessModeStore & ReplayStateStore;
+
+export class IoredisProcessModeStore implements InstanceStateStore {
 	constructor(private readonly redis: RedisConnection) {}
 
 	async get(): Promise<ProcessMode | null> {
@@ -60,6 +66,30 @@ export class IoredisProcessModeStore implements ProcessModeStore {
 
 	async set(mode: ProcessMode): Promise<void> {
 		await this.redis.set(processModeKey(), mode);
+	}
+
+	async getGlobalReplay(): Promise<string | null> {
+		const v = await this.redis.get(globalReplayKey());
+		return v === null || v === '' ? null : v;
+	}
+
+	async setGlobalReplay(value: string | null): Promise<void> {
+		await this.redis.set(globalReplayKey(), value ?? '');
+	}
+
+	async seedGlobalReplay(value: string): Promise<boolean> {
+		return (await this.redis.set(globalReplayKey(), value, 'NX')) === 'OK';
+	}
+
+	async getReplayId(): Promise<string | null> {
+		return this.redis.get(replayIdKey());
+	}
+
+	async ensureReplayId(): Promise<string> {
+		await this.redis.set(replayIdKey(), randomUUID(), 'NX');
+		const id = await this.redis.get(replayIdKey());
+		if (id === null) throw new Error(`${replayIdKey()} vanished right after SET NX`);
+		return id;
 	}
 
 	async quit(): Promise<void> {
@@ -76,6 +106,8 @@ export interface ProcessModeSyncDeps {
 	readTimeoutMs?: number;
 	/** Set while reads are failing, so an outage logs once (start) and once (recovered), not every poll. */
 	failing?: boolean;
+	/** ADR 0016: global-replay / replay-id, synced by the same loop. */
+	replay?: ReplaySyncDeps;
 }
 
 
@@ -107,5 +139,6 @@ export async function runProcessModeSync(deps: ProcessModeSyncDeps, signal: Abor
 		await deps.sleep(pollMs);
 		if (signal.aborted) return;
 		await syncProcessModeOnce(deps);
+		if (deps.replay) await syncReplayStateOnce(deps.replay);
 	}
 }

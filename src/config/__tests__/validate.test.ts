@@ -366,3 +366,19 @@ describe('validateConfig — arbiter (ADR 0014)', () => {
 		expect(withArbiter({ status: 'master' }, 'CLEANER').warnings).toContain('arbiter: section is present but ARBITER is not in global.roles — ignored');
 	});
 });
+
+describe('validateConfig — subscriber.mqtt.global-replay (ADR 0016)', () => {
+	const withGr = (gr: unknown) => {
+		const cfg = parseYaml(validYaml) as Record<string, any>;
+		cfg.subscriber.mqtt['global-replay'] = gr;
+		return validateConfig(cfg);
+	};
+	test('a centre-id is accepted, null too', () => {
+		expect(withGr('ca-eccc-msc-global-replay').errors).toEqual([]);
+		expect(withGr(null).errors).toEqual([]);
+	});
+	test('a URL or several levels is an error', () => {
+		expect(withGr('https://replay.example.org/x').errors[0]).toStartWith("subscriber.mqtt.global-replay: 'https://replay.example.org/x' must be");
+		expect(withGr('a/b').valid).toBe(false);
+	});
+});

@@ -121,3 +121,29 @@ describe('abortableSleep', () => {
 		expect(Date.now() - started).toBeLessThan(1000);
 	});
 });
+
+describe('runProcessModeSync — replay state (ADR 0016)', () => {
+	test('the same poll also syncs global-replay and replay-id', async () => {
+		const { store, runtime, deps } = setup(null);
+		const id = '0b9a2c4e-1f3d-4a5b-8c6d-7e8f9a0b1c2d';
+		const ac = new AbortController();
+		deps.replay = {
+			store: {
+				getGlobalReplay: async () => 'gr-x',
+				setGlobalReplay: async () => {},
+				seedGlobalReplay: async () => false,
+				getReplayId: async () => id,
+				ensureReplayId: async () => id,
+			},
+			runtime,
+			log: deps.log,
+			ensureId: true,
+		};
+		deps.sleep = async () => {
+			if (store.reads >= 1) ac.abort();
+		};
+		await runProcessModeSync(deps, ac.signal);
+		expect(runtime.getGlobalReplay()).toBe('gr-x');
+		expect(runtime.getReplayId()).toBe(id);
+	});
+});

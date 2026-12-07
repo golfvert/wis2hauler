@@ -10,6 +10,7 @@
 // error strings ("global.roles: missing or empty", etc.) keep working
 // unchanged after the port.
 
+import { isTopicLevel } from '../admin/replay-state.ts';
 import Ajv, { type ErrorObject } from 'ajv';
 import {
 	Config,
@@ -207,7 +208,10 @@ export function validateConfig(input: unknown): ValidationResult {
 				infos.push(`subscriber.mqtt.override: ${list.length} rule(s)`);
 			}
 			if (m['global-replay'] !== undefined && m['global-replay'] !== null && isString(m['global-replay'])) {
-				infos.push(`subscriber.mqtt.global-replay: ${m['global-replay'] as string}`);
+				const gr = m['global-replay'] as string;
+				// ADR 0016: it becomes one level of replay/a/wis2/<gr>/<replay-id>/...
+				if (!isTopicLevel(gr)) errors.push(`subscriber.mqtt.global-replay: '${gr}' must be the Global Replay service's centre-id (one topic level: no '/', '+', '#' or spaces)`);
+				else infos.push(`subscriber.mqtt.global-replay: ${gr} (seeds the instance value only when none is stored in Redis)`);
 			}
 			if (m.qos !== undefined && m.qos !== 0 && m.qos !== 1 && m.qos !== 2) {
 				errors.push(`subscriber.mqtt.qos: must be 0, 1 or 2 (got ${JSON.stringify(m.qos)})`);

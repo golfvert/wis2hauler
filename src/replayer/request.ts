@@ -5,8 +5,11 @@
 // Deliberately pure/synchronous -- no Redis, no fetch -- so it's
 // testable on its own; ../run.ts wires the result to the actual
 // RuntimeConfigStore write and triggerReplay() call.
+import { isTopicLevel } from '../admin/replay-state.ts';
+
 export interface ReplayerPatch {
-	globalReplay?: string;
+	/** null clears it (ADR 0016). */
+	globalReplay?: string | null;
 	// ISO datetime bounds ready for triggerReplay(deps, from, to) --
 	// `to` is the literal string '..' (open-ended) when the request's
 	// `to` was 0 minutes ago, matching the "Replayer" function's own
@@ -36,8 +39,10 @@ export function validateReplayerRequest(body: unknown, nowMs: number): ReplayerR
 
 	if ('global-replay' in b) {
 		const v = b['global-replay'];
-		if (typeof v !== 'string' || v.trim().length === 0) {
-			errors.push('global-replay: must be a non-empty string.');
+		if (v === null) {
+			patch.globalReplay = null;
+		} else if (!isTopicLevel(v)) {
+			errors.push("global-replay: must be the Global Replay service's centre-id (one topic level: no '/', '+', '#' or spaces), or null to clear it.");
 		} else {
 			patch.globalReplay = v;
 		}

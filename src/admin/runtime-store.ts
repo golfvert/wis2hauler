@@ -15,8 +15,8 @@
 // What is live (2026-12-06): log-level/log-level-role (every logger reads
 // the gate), subscribe/exclude/override (SUBSCRIBER reads them through
 // the *View() accessors, ADR 0015), process-mode (mirrored from Redis,
-// instance-wide, ADR 0014). credentials is not held here (Redis).
-// global-replay is still storage-only.
+// instance-wide, ADR 0014), global-replay and replay-id (mirrored from
+// Redis, instance-wide, ADR 0016). credentials is not held here (Redis).
 import type { Config, OverrideRule, Role } from '../config/schema.ts';
 import type { ProcessMode, LogLevel, ValidatedPatch } from '../config/runtime.ts';
 import type { LevelGate } from '../logging/logger.ts';
@@ -32,11 +32,12 @@ export interface RuntimeConfigState {
 	subscribe: string[];
 	exclude: string[];
 	override: OverrideRule[];
-	// subscriber.mqtt['global-replay'] at startup, then whatever
-	// POST /replayer's `global-replay` field last set it to (../replayer/
-	// run.ts) -- storage-only in the original, same as logLevel/exclude list/
-	// override above (no live subscribe/unsubscribe side effect).
+	// ADR 0016: the YAML value until the first Redis read, then the
+	// instance value (wis2gc:global-replay), synced every second by
+	// ./replay-state.ts; POST /replayer writes Redis then this.
 	globalReplay: string | null;
+	/** ADR 0016: instance replay-id, synced from Redis; null until read. */
+	replayId: string | null;
 }
 
 /** One key's before/after for a /set (or /replayer) response -- exact shape of the original "Updates" function's `changes` object (key -> {value, changed}). */
@@ -54,6 +55,7 @@ function seedState(config: Config): RuntimeConfigState {
 		exclude: config.subscriber?.mqtt.exclude ?? [],
 		override: config.subscriber?.mqtt.override ?? [],
 		globalReplay: config.subscriber?.mqtt['global-replay'] ?? null,
+		replayId: null,
 	};
 }
 
@@ -122,6 +124,16 @@ export class RuntimeConfigStore implements LevelGate {
 
 	getGlobalReplay(): string | null {
 		return this.state.globalReplay;
+	}
+
+	getReplayId(): string | null {
+		return this.state.replayId;
+	}
+
+	setReplayId(value: string | null): ChangeEntry {
+		const previous = this.state.replayId;
+		this.state.replayId = value;
+		return { value, changed: previous !== value };
 	}
 
 	setGlobalReplay(value: string | null): ChangeEntry {

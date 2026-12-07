@@ -5,9 +5,9 @@ const NOW = Date.UTC(2026, 8, 9, 12, 0, 0); // 2026-09-09T12:00:00Z
 
 describe('validateReplayerRequest', () => {
 	test('global-replay alone: accepted, no replay range', () => {
-		const result = validateReplayerRequest({ 'global-replay': 'https://replay.example.org/wis2gc' }, NOW);
+		const result = validateReplayerRequest({ 'global-replay': 'ca-eccc-msc-global-replay' }, NOW);
 		expect(result.errors).toEqual([]);
-		expect(result.patch).toEqual({ globalReplay: 'https://replay.example.org/wis2gc' });
+		expect(result.patch).toEqual({ globalReplay: 'ca-eccc-msc-global-replay' });
 	});
 
 	test('replay: computes ISO from/to bounds from minutes-ago', () => {
@@ -37,9 +37,9 @@ describe('validateReplayerRequest', () => {
 	});
 
 	test('both fields together', () => {
-		const result = validateReplayerRequest({ 'global-replay': 'https://replay.example.org/wis2gc', replay: { from: 5, to: 0 } }, NOW);
+		const result = validateReplayerRequest({ 'global-replay': 'ca-eccc-msc-global-replay', replay: { from: 5, to: 0 } }, NOW);
 		expect(result.errors).toEqual([]);
-		expect(result.patch.globalReplay).toBe('https://replay.example.org/wis2gc');
+		expect(result.patch.globalReplay).toBe('ca-eccc-msc-global-replay');
 		expect(result.patch.replayRange).toEqual({ from: '2026-09-09T11:55:00.000Z', to: '..' });
 	});
 
@@ -52,5 +52,19 @@ describe('validateReplayerRequest', () => {
 		const result = validateReplayerRequest({}, NOW);
 		expect(result.errors).toEqual([]);
 		expect(result.patch).toEqual({});
+	});
+});
+
+describe('validateReplayerRequest — global-replay (ADR 0016)', () => {
+	test('null clears it', () => {
+		expect(validateReplayerRequest({ 'global-replay': null }, NOW)).toEqual({ patch: { globalReplay: null }, errors: [] });
+	});
+
+	test('must be one topic level (the replay service centre-id)', () => {
+		for (const bad of ['https://replay.example.org/x', 'a/b', 'a+', '#', '', ' x', 42]) {
+			const r = validateReplayerRequest({ 'global-replay': bad }, NOW);
+			expect(r.patch.globalReplay).toBeUndefined();
+			expect(r.errors[0]).toStartWith('global-replay: must be');
+		}
 	});
 });

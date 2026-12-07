@@ -26,7 +26,7 @@ All examples below use `http://localhost:8080` and `curl`. Set `H=http://localho
 | `credentials` | within 10 s | every DOWNLOADER on the same Redis | **yes** (stored in Redis) |
 | `subscribe`, `exclude`, `override` | within ~1 s (`subscribe`), next message (`exclude`, `override`) | **only the replica you called** | no, the YAML applies again |
 | `log-level`, `log-level-role` | next log line | **only the replica you called** | no |
-| `global-replay` (`POST /replayer`) | stored only, see §5 | only the replica you called | no |
+| `global-replay` (`POST /replayer`) | within ~1 s | **every replica on the same Redis** | **yes** (stored in Redis; the YAML only seeds it when Redis has none) |
 
 So, to change a subscription for the whole deployment, call `POST /set` on **every SUBSCRIBER replica**, and update the YAML so the change survives the next restart. For example:
 
@@ -79,7 +79,8 @@ curl -s "$H/get?key=subscribe"
 | `subscribe` | SUBSCRIBER | patterns in use (what the GB1/GB2 subscriptions converge to) |
 | `exclude` | SUBSCRIBER | exclude patterns in use, **without** the built-in safety rules (see §3.3) |
 | `override` | SUBSCRIBER | override rules in use |
-| `global-replay` | any | replay identifier, or `null` |
+| `global-replay` | any | the Global Replay service's centre-id (instance-wide), or `null` |
+| `replay-id` | any | the instance replay-id (a UUID): `subscriber-id` of replay requests and level 5 of the replay topic. `null` until read from Redis. Read-only |
 | `credentials` | DOWNLOADER | `{"<topic>": {"username": "...", "password": "..."}}`, **passwords in clear** |
 
 Status codes:
@@ -166,8 +167,8 @@ curl -s -X POST $H/set -H 'content-type: application/json' -d '{
 
 The `Subscriber Process` log then shows, per connection:
 ```
-SUBSCRIBER: GB1 subscribed 1 [cache/a/wis2/+/metadata/#] (subscribe list)
-SUBSCRIBER: GB2 subscribed 1 [cache/a/wis2/+/metadata/#] (subscribe list)
+SUBSCRIBER: GB1 subscribed 1 [cache/a/wis2/+/metadata/#] (subscribe list / global replay)
+SUBSCRIBER: GB2 subscribed 1 [cache/a/wis2/+/metadata/#] (subscribe list / global replay)
 ```
 
 With `jq`, append one pattern without retyping the list:
@@ -331,22 +332,28 @@ Any other replica answers `403` with an empty body; find the primary first.
 
 | Key | Type | Effect |
 |---|---|---|
-| `replay` | `{"from": <minutes ago>, "to": <minutes ago>}` | Asks `replayer.global-replay-url` to replay that window for every topic advertised in the election hash. `from > to ≥ 0`, `to: 0` = up to now. Requests are spaced 10 s apart and run in the background; the response returns at once. |
-| `global-replay` | non-empty string | Stored and returned by `GET /get?key=global-replay`. **Currently has no other effect**, see below. |
+| `global-replay` | centre-id string, or `null` | The Global Replay service's centre-id, e.g. `ca-eccc-msc-global-replay` (one topic level). Written to Redis, so it reaches **every SUBSCRIBER of the instance** within ~1 s and survives restarts. `null` turns global replay off (stays off at restart even if the YAML sets it). Applied before `replay` when both are in one request. |
+| `replay` | `{"from": <minutes ago>, "to": <minutes ago>}` | Asks `replayer.global-replay-url` to replay that window for every topic the SUBSCRIBERs currently use (their live `subscribe` lists, from the heartbeats). `from > to ≥ 0`, `to: 0` = up to now. Requires `global-replay` to be set. Requests are spaced 10 s apart and run in the background; the response returns at once. |
 
 ```bash
-# Replay the last 2 hours
+# Turn global replay on for the instance, then replay the last 2 hours
+curl -s -X POST $H/replayer -H 'content-type: application/json' -d '{"global-replay":"ca-eccc-msc-global-replay"}'
+# {"changes":{"global-replay":{"value":"ca-eccc-msc-global-replay","changed":true}}}
+sleep 2   # let the SUBSCRIBERs subscribe to the replay topics
 curl -s -X POST $H/replayer -H 'content-type: application/json' -d '{"replay":{"from":120,"to":0}}'
 # {"changes":{"replay":{"value":{"from":"2026-12-06T17:00:00.000Z","to":".."},"changed":true}}}
+
+# Turn it off
+curl -s -X POST $H/replayer -H 'content-type: application/json' -d '{"global-replay":null}'
 ```
 
-Errors: `replay.from: must be a positive number (minutes ago).`, `replay.to: must be a non-negative number (minutes ago).`, `replay.from must be greater than replay.to.`, `global-replay: must be a non-empty string.`
+How it works (ADR 0016):
+- The instance has one **replay-id**, a UUID kept in Redis (`wis2gc:replay-id`, no expiry), created by the first replica that needs it and unchanged by restarts. `GET /get?key=replay-id` shows it.
+- While `global-replay` is set, every SUBSCRIBER subscribes, for each of its `subscribe` patterns `P`, to `replay/a/wis2/<global-replay>/<replay-id>/P` as well. Replayed notifications then go through the normal pipeline (exclude, override, dedup on the real topic). The replay patterns follow `subscribe` changes and `process-mode`.
+- A replay request sends that replay-id as `subscriber-id`. The reference Global Replay service returns at most 100 000 notifications per request (per topic).
+- The id changes only if the key is lost (Redis without persistence restarted, flush, eviction): replicas then follow the new one within ~1 s, and a replay in progress at that moment is lost.
 
-**Known gaps (ADR 0016, proposed):**
-- Nothing subscribes to `replay/a/wis2/...`. The heartbeat only advertises it, so replayed notifications are not received.
-- The topics replayed are the YAML `subscribe` lists advertised by the heartbeats, not lists changed with `/set`.
-- The request's `subscriber-id` is the REPLAYER process uuid, which matches a SUBSCRIBER's replay topic only when both run in the same process.
-- `global-replay` set here stays in the REPLAYER primary's memory.
+Errors: `replay.from: must be a positive number (minutes ago).`, `replay.to: must be a non-negative number (minutes ago).`, `replay.from must be greater than replay.to.`, `global-replay: must be the Global Replay service's centre-id (one topic level: no '/', '+', '#' or spaces), or null to clear it.`, `global-replay: could not be written to Redis: <reason>`, `replay: global-replay is not set, so no SUBSCRIBER is subscribed to the replay topic. Set it first (same request or before).`, `replay: could not read the replay-id from Redis: <reason>`, `replay: the replay-id in Redis ('<value>') is not a UUID, which the Global Replay service rejects. Delete the key wis2gc:replay-id to get a new one.`
 
 ---
 

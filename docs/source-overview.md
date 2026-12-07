@@ -94,9 +94,13 @@ Wires `GET /get` and `POST /set` onto the shared `HttpRouter`, and logs one info
 
 Instance-wide `process-mode` (ADR 0014): the Redis store for the `wis2gc:process-mode` key, the one-off read `main.ts` does before any role starts (bounded to 5 s), and the 1 s poll that copies the key into `RuntimeConfigStore`. Logs mode changes and Redis outages once each (`Process Mode` logger).
 
+### `src/admin/replay-state.ts`
+
+Global replay state (ADR 0016): the `ReplayStateStore` interface (implemented on the same connection as process-mode, `IoredisProcessModeStore`), `isReplayId`/`isTopicLevel`, `replayPatterns()` (one `replay/a/wis2/<global-replay>/<replay-id>/<pattern>` per `subscribe` pattern, used by SUBSCRIBER's gate and the heartbeat) and `syncReplayStateOnce()`: seeds `wis2gc:global-replay` from the YAML with `SET NX`, creates `wis2gc:replay-id` with `SET NX` when absent, and copies both into `RuntimeConfigStore`. Called at startup and on every process-mode poll.
+
 ### `src/admin/runtime-store.ts`
 
-`RuntimeConfigStore`: the live, per-process, in-memory state every admin-API read/write operates on — `process-mode` (local copy of the Redis key), `log-level` (plus per-role overrides), `subscribe`/`exclude`/`override`, `global-replay`. SUBSCRIBER reads `subscribe`/`exclude`/`override` live through the non-copying `*View()` accessors (ADR 0015); `global-replay` is storage-only. Also implements `LevelGate` (see `logging/logger.ts`), since it's the natural single source of truth for "what level should this role log at right now."
+`RuntimeConfigStore`: the live, per-process, in-memory state every admin-API read/write operates on — `process-mode` (local copy of the Redis key), `log-level` (plus per-role overrides), `subscribe`/`exclude`/`override`, `global-replay` and `replay-id` (local copies of the Redis keys, ADR 0016). SUBSCRIBER reads `subscribe`/`exclude`/`override` live through the non-copying `*View()` accessors (ADR 0015). Also implements `LevelGate` (see `logging/logger.ts`), since it's the natural single source of truth for "what level should this role log at right now."
 
 ---
 
@@ -261,7 +265,7 @@ A singleton (elected) role that replays historical WIS2 notifications on request
 - **`discovery.ts`** — reads the same shared election hash to discover every distinct topic currently subscribed to across the whole deployment (using its own, more generous 60-second alive threshold — deliberately distinct from the 8-second election threshold).
 - **`request.ts`** — validates a `POST /replayer` body and turns a `{from, to}` minutes-ago pair into ISO datetime bounds.
 - **`replay.ts`** — builds and rate-limits (one request per 10 seconds) the actual outbound replay requests to `replayer.global-replay-url`, one per discovered topic.
-- **`run.ts`** — top-level wiring: runs election and registers `GET /replayer/primary` + `POST /replayer` (403 for non-primary instances) on the shared HTTP router. `POST /replayer` writes `global-replay` onto the same `RuntimeConfigStore` instance `GET /get`/`POST /set` use, so a value set here is visible there too, and fires `replay.ts` for an actual `{from, to}` request.
+- **`run.ts`** — top-level wiring: runs election and registers `GET /replayer/primary` + `POST /replayer` (403 for non-primary instances) on the shared HTTP router. `POST /replayer` (`buildReplayerResponse`) writes `global-replay` to Redis and then the local `RuntimeConfigStore`, and for a `{from, to}` request reads the instance replay-id from Redis and fires `replay.ts` with it (ADR 0016).
 
 ---
 

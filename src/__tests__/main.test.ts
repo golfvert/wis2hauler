@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { parseCli, CliUsageError, main, type RoleRunners } from '../main.ts';
-import type { ProcessModeStore } from '../admin/process-mode.ts';
+import type { InstanceStateStore } from '../admin/process-mode.ts';
 import type { ProcessMode } from '../config/runtime.ts';
 import type { Config } from '../config/schema.ts';
 import type { HttpRouter } from '../http/router.ts';
@@ -50,16 +50,30 @@ function fakeMqttLike(): MqttLike {
 }
 
 // In-memory instance process-mode store (ADR 0014) -- no Redis.
-function fakeProcessModeStore(initial: ProcessMode | null = null): ProcessModeStore & { value: ProcessMode | null } {
+// Also the instance replay state (ADR 0016).
+function fakeProcessModeStore(initial: ProcessMode | null = null, replay: { globalReplay?: string | null; replayId?: string | null } = {}) {
 	const store = {
 		value: initial,
+		globalReplay: replay.globalReplay ?? null,
+		replayId: replay.replayId ?? null,
 		get: async () => store.value,
 		set: async (mode: ProcessMode) => {
 			store.value = mode;
 		},
+		getGlobalReplay: async () => (store.globalReplay === '' ? null : store.globalReplay),
+		setGlobalReplay: async (v: string | null) => {
+			store.globalReplay = v ?? '';
+		},
+		seedGlobalReplay: async (v: string) => {
+			if (store.globalReplay !== null) return false;
+			store.globalReplay = v;
+			return true;
+		},
+		getReplayId: async () => store.replayId,
+		ensureReplayId: async () => (store.replayId ??= '11111111-2222-4333-8444-555555555555'),
 		quit: async () => {},
 	};
-	return store;
+	return store satisfies InstanceStateStore;
 }
 
 // A fake RoleRunners for tests: real MQTT/Redis/aria2/HTTP wiring
@@ -326,5 +340,38 @@ describe('main', () => {
 		const code = await main([validConfig], log, runners, undefined, sink);
 		expect(code).toBe(0);
 		expect(seen).toEqual({ subscriber: true, downloader: true });
+	});
+	test('global-replay and replay-id from Redis give SUBSCRIBER and the heartbeat one replay pattern per subscribe entry (ADR 0016)', async () => {
+		const { log, sink } = fakeLog();
+		const { runners } = fakeRunners();
+		const id = '0b9a2c4e-1f3d-4a5b-8c6d-7e8f9a0b1c2d';
+		const store = fakeProcessModeStore(null, { globalReplay: 'gr-x', replayId: id });
+		runners.processModeStore = () => store;
+		const seen: { replay?: readonly string[]; subscribe?: readonly string[]; hb?: unknown } = {};
+		runners.subscriber = async (_c, _l, _s, _u, _p, _sink, _gate, live) => {
+			seen.subscribe = live?.subscribe();
+			seen.replay = live?.replay?.();
+		};
+		runners.heartbeat = async (_c, _l, _s, _u, topicSource) => {
+			seen.hb = topicSource();
+		};
+		expect(await main([validConfig], log, runners, undefined, sink)).toBe(0);
+		expect(seen.subscribe!.length).toBeGreaterThan(0);
+		expect(seen.replay).toEqual(seen.subscribe!.map((p) => `replay/a/wis2/gr-x/${id}/${p.trim()}`));
+		expect(seen.hb).toEqual({ subscribe: seen.subscribe, globalReplay: 'gr-x', replayId: id });
+	});
+
+	test('a fresh instance gets a replay-id at startup; no global-replay means no replay patterns', async () => {
+		const { log, sink } = fakeLog();
+		const { runners } = fakeRunners();
+		const store = fakeProcessModeStore();
+		runners.processModeStore = () => store;
+		let replay: readonly string[] | undefined;
+		runners.subscriber = async (_c, _l, _s, _u, _p, _sink, _gate, live) => {
+			replay = live?.replay?.();
+		};
+		expect(await main([validConfig], log, runners, undefined, sink)).toBe(0);
+		expect(store.replayId).toBe('11111111-2222-4333-8444-555555555555');
+		expect(replay).toEqual([]);
 	});
 });

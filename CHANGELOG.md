@@ -6,6 +6,19 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 
 ## [Unreleased]
 
+### Fixed
+- **Global replay now works** (ADR 0016). Before, replayed notifications were never received: nothing subscribed to `replay/a/wis2/...`, the replay request's `subscriber-id` was the REPLAYER process uuid (matching a SUBSCRIBER only in the same process, and changing at every restart), the replayed topics were the YAML `subscribe` lists, and `global-replay` set with `POST /replayer` stayed in one process.
+  - One **replay-id** per instance: a UUID in Redis (`wis2gc:replay-id`, no expiry), created by the first replica that needs it, unchanged by restarts. Sent as `subscriber-id` (the Global Replay service requires a UUID). `GET /get?key=replay-id` shows it.
+  - While `global-replay` is set, every SUBSCRIBER also subscribes to `replay/a/wis2/<global-replay>/<replay-id>/P` for each of its `subscribe` patterns `P` (not one `/#`, so queues sharing a Redis don't get each other's replays). These follow `subscribe` changes and `process-mode`.
+  - The heartbeat advertises the live `subscribe` list and replay patterns, so a replay covers the topics in use, including runtime changes.
+
+### Changed
+- **`global-replay` is instance-wide and stored in Redis** (`wis2gc:global-replay`). `POST /replayer {"global-replay": ...}` reaches every replica within ~1 s and survives restarts; `null` turns it off. The YAML `subscriber.mqtt.global-replay` is only written to Redis when Redis has no value yet, so after the first start change it with the API.
+- `global-replay` (YAML and `POST /replayer`) must be the Global Replay service's centre-id, one topic level, e.g. `ca-eccc-msc-global-replay`. **A URL or a value containing `/`, `+`, `#` is now a config error** (it was accepted before, with no effect).
+- `POST /replayer {"replay": ...}` is refused while `global-replay` is unset, since no SUBSCRIBER would receive the replay. New errors when Redis cannot be written or read, or the stored replay-id is not a UUID.
+- Every replica reads two more keys on its existing one-second process-mode poll.
+- `deployment.md`: run Redis with persistence and without `allkeys-*` eviction (now also keeps the replay-id stable).
+
 ### Docs
 - Example compose files and `docs/deployment.md` use `ghcr.io/golfvert/wis2hauler:2026.12.1`.
 

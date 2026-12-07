@@ -34,7 +34,7 @@ export interface GatedConnection {
 
 export interface SubscriptionGateDeps {
 	connections: GatedConnection[];
-	/** The runtime `subscribe` list. */
+	/** The runtime `subscribe` list plus its replay patterns (ADR 0016). */
 	topics: () => readonly string[];
 	/** subscriber.mqtt.qos, for every SUBSCRIBE sent. */
 	qos: 0 | 1 | 2;
@@ -48,7 +48,7 @@ function describe(added: readonly string[], removed: readonly string[], halted: 
 	const parts: string[] = [];
 	if (removed.length > 0) parts.push(`unsubscribed ${removed.length} [${removed.join(', ')}]`);
 	if (added.length > 0) parts.push(`subscribed ${added.length} [${added.join(', ')}]`);
-	return `${parts.join(', ')} (${halted ? 'process-mode halt' : 'subscribe list'})`;
+	return `${parts.join(', ')} (${halted ? 'process-mode halt' : 'subscribe list / global replay'})`;
 }
 
 async function reconcile(conn: GatedConnection, want: readonly string[], halted: boolean, qos: 0 | 1 | 2, log: SubscriptionGateDeps['log']): Promise<void> {

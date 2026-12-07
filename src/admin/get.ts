@@ -46,6 +46,8 @@ export const GET_FIELDS: Record<string, GetField> = {
 	whitelist: { roles: ['SUBSCRIBER'], deprecatedFor: 'subscribe', get: (ctx) => ctx.store.getSubscribe() },
 	blacklist: { roles: ['SUBSCRIBER'], deprecatedFor: 'exclude', get: (ctx) => ctx.store.getExclude() },
 	'global-replay': { roles: null, get: (ctx) => ctx.store.getGlobalReplay() },
+	// ADR 0016: the instance replay-id (subscriber-id / replay topic level), null until read from Redis.
+	'replay-id': { roles: null, get: (ctx) => ctx.store.getReplayId() },
 	credentials: {
 		roles: ['DOWNLOADER'],
 		get: async (ctx): Promise<CredentialMap> => {

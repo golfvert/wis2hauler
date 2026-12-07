@@ -1,6 +1,6 @@
 # 0016. Make global replay work: shared replay-id, replay subscription, live topics
 
-- Status: proposed
+- Status: accepted (implemented 2026-12-07)
 - Date: 2026-12-07
 - Related: ADR 0005, 0014, 0015; `src/main.ts` (`processUuid`), `src/election/run.ts` (`deriveHeartbeatTopics`), `src/election/elect.ts`, `src/replayer/discovery.ts`, `src/replayer/replay.ts`, `src/replayer/run.ts`, `src/subscriber/subscription-gate.ts`, `src/subscriber/ingest.ts` (`stripReplayPrefix`), `nodered/flows.json`
 
@@ -48,7 +48,8 @@ Limits of that design: a replay reaches SUBSCRIBERs only when they run **in the 
 - **`global-replay` set through `POST /replayer`** is stored only in the REPLAYER primary's memory, so it can never reach a SUBSCRIBER process.
 - The same-process limit of the original applies.
 
-## Decision (proposed)
+## Decision
+Accepted by the Maintainer, 2026-12-07.
 
 ### 1. A shared replay-id, separate from the process uuid
 - The per-process uuid stays as it is, for the heartbeat and the election. Sharing it would break the election, which picks the lowest uuid.
@@ -99,4 +100,16 @@ Limits of that design: a replay reaches SUBSCRIBERs only when they run **in the 
 None. Resolved 2026-12-07: `subscriber-id` format and republish topic confirmed in the reference implementation (Context); no YAML override; YAML seeds `global-replay` only when absent.
 
 ## Verification
-Not implemented. Code reading only: the paths above and `nodered/flows.json` nodes "UUID" (78d502b560d7183e), heartbeat `ua_hb_build`, "Configuration" (5ebe61e8fc4d96df), "Subscribe" / "Unsubscribe", "Updates" (30242c4b943ce6ef), "Extract" (e3b0788194a2af48), "Get sub" (5f4432882ae42dfb), the three "Elect" functions. Checked 2026-12-07: the reference Global Replay implementation's code (wmo-im/wis2-grep, see Context). NOT checked: a live Global Replay service, or other implementations.
+Implemented 2026-12-07 (`src/admin/replay-state.ts`, `src/admin/process-mode.ts`, `src/replayer/run.ts`, `src/election/run.ts`, `src/subscriber/run.ts`, `src/main.ts`). Implementation choices beyond the decision above:
+- `global-replay: null` through `POST /replayer` is stored as an empty string, not deleted, so the YAML seed (`SET NX`) does not bring it back at the next restart.
+- A `replay` request is refused (error, nothing sent) when `global-replay` is unset: no SUBSCRIBER would be subscribed to the replay topic. In the same request, `global-replay` is applied first.
+- `subscriber.mqtt.global-replay` in the YAML must be one topic level (a URL is now a config error); so must the `POST /replayer` value.
+- `GET /get?key=replay-id` (read-only) shows the instance replay-id.
+- The replay-id and global-replay are read on every replica (two `GET`s per second on the process-mode connection), created only by replicas carrying SUBSCRIBER or REPLAYER.
+- A Redis failure at startup keeps the YAML `global-replay` locally and retries the seed on each poll, so it is never overwritten by an unread key.
+
+Checks:
+- `bun run typecheck` clean; `bun test`: 677 pass, 0 fail (new: `src/admin/__tests__/replay-state.test.ts`, `src/replayer/__tests__/response.test.ts`, request validation, heartbeat topics, the sync loop hook, `main()` wiring, YAML validation, `GET replay-id`).
+- Real single-node Valkey 9.0.6 (throwaway container): 5 replicas starting at once on an empty Redis got one replay-id and seeded `global-replay` once; `POST /replayer` (`buildReplayerResponse`) on one replica reached another through the sync; a restarted replica kept the runtime value over its YAML seed, also after a clear (`null`); a replay request used the stored id; deleting the key gave a new id followed by the other replicas. Keys have no expiry.
+- Reference Global Replay code read (wmo-im/wis2-grep, see Context).
+- NOT run: against a real MQTT broker (replay SUBSCRIBE/UNSUBSCRIBE, receiving replayed notifications end to end); against a live Global Replay service; Redis Cluster (single keys, so ADR 0005 does not apply, but the cluster path is untested); a full `main()` process over HTTP.
