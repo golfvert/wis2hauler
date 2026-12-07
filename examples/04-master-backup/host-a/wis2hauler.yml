@@ -1,0 +1,46 @@
+services:
+  wis2hauler:
+    image: ghcr.io/golfvert/wis2hauler:2026.12.2
+    user: "1000:1000"          # or use different uid/gid - should be based on the user (uid/gid) running the container on a linux host
+    volumes:
+      - ./configuration.yml:/configuration.yml:ro
+      - ./downloads:/downloads
+      - ./logs:/logs
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    networks:
+      - wis2hauler
+
+  aria2:
+    image: golfvert/aria2:1.0.7
+    environment:
+      - TZ=Europe/Paris
+      - RPC_SECRET=secret
+      - CONCURRENT_DOWNLOADS=16
+      - CONNECTIONS_PER_SERVER=12
+      - MAX_TRIES=5
+      - QUIET=false
+      - UID=1000               # or use different uid/gid - should be based on the user (uid/gid) running the container on a linux host
+      - GID=1000
+    volumes:
+      - ./downloads:/downloads
+    networks:
+      - wis2hauler
+
+  valkey:
+    image: valkey/valkey:9.1.2-alpine3.24
+    # Persistence ON (unlike 01): process-mode, global-replay and the
+    # replay-id must survive a Valkey restart.
+    command: valkey-server --appendonly yes
+    volumes:
+      - ./valkey-data:/data
+    ports:
+      - "6379:6379"             # reached by host B's ARBITER: firewall it to host B only (no Redis password)
+    restart: unless-stopped
+    networks:
+      - wis2hauler
+
+networks:
+  wis2hauler:
+    external: true

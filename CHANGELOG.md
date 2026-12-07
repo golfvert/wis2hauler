@@ -8,6 +8,7 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 
 ### Docs
 - Example compose files and `docs/deployment.md` use `ghcr.io/golfvert/wis2hauler:2026.12.2`.
+- New example `examples/04-master-backup`: example 01 on two hosts, paired by ARBITER (master/backup, takeover replay, Valkey persistence, firewall note).
 
 ## [2026.12.2] - 2026-12-07
 

@@ -1,0 +1,58 @@
+global:
+  roles: SUBSCRIBER,DOWNLOADER,CLEANER,REPORTER,REPLAYER,ARBITER
+  worker: worker-b
+  queue: queue
+  redis:
+    mode: "single"
+    nodes:
+      - "valkey:6379"         # this host's own Valkey
+  log:
+    level: info
+    to: stdout
+  http-port: 8080
+  centre-id: "my-cache-b" # metrics label; distinct per host so the two can be told apart
+  global-cache: false
+
+subscriber:
+  global-broker:
+    - broker: mqtts://globalbroker.meteo.fr
+      username: everyone
+      password: everyone
+    - broker: mqtts://globalbroker.inmet.gov.br
+      username: everyone
+      password: everyone
+  mqtt:
+    subscribe: [ "cache/a/wis2/jp-jma-gts-to-wis2/#" ]
+    exclude: [ "+/+/+/+/+/+/+/experimental/#" ]
+    # The Global Replay service's centre-id (one topic level, NOT a URL):
+    # level 4 of replay/a/wis2/<centre-id>/<replay-id>/... Ask the
+    # service operator for it. Only seeds Redis on the first start;
+    # afterwards change it with POST /replayer.
+    global-replay: "CHANGE-ME-replay-centre-id"
+
+downloader:
+  aria-secret: secret
+  aria-url: ws://aria2:6800/jsonrpc
+  aria-inqueue: 200
+  aria-download: /downloads
+  rename-to: "topic"
+
+cleaner:
+  keep-in-cache: 600
+
+replayer:
+  # Where replay requests are POSTed (OGC API Processes execution endpoint).
+  global-replay-url: "https://wis2-grep.weather.gc.ca/processes/wis2-grep-subscriber/execution"
+
+arbiter:
+  status: backup
+  heartbeat-interval: 2
+  heartbeat-ttl: 10
+  failover-after: 30
+  failback-after: 60
+  takeover-replay: 120        # backup: replay the gap on takeover. On the master it is ignored (startup warning), so the block can stay identical.
+  peer:
+    redis:                    # host A's Valkey (the master's Redis), read-only use
+      mode: "single"
+      nodes:
+        - "hauler-a.example.org:6379"

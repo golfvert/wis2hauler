@@ -39,10 +39,15 @@ introduced by earlier ones.
    SUBSCRIBER covering several topics. Its own phases add redundancy
    with broker diversity for both queues, then publish over real TLS
    (Traefik + Let's Encrypt DNS-01 via Infomaniak).
-4. **Redis Cluster backing store** *(planned)* — the same kind of
+4. **[`04-master-backup`](04-master-backup/)** — example 01 on two
+   hosts, each with its own Valkey (no cluster), paired by the `ARBITER`
+   role as a static master/backup: host B stays halted while host A is
+   healthy, takes over when it fails (and replays the gap through the
+   Global Replay service), and gives back when it returns.
+5. **Redis Cluster backing store** *(planned)* — the same kind of
    setup, backed by a Redis Cluster (minimum 6 nodes) instead of a
    single node.
-5. **Full redundant architecture** *(planned)* — everything above
+6. **Full redundant architecture** *(planned)* — everything above
    combined: multiple queues, redundant SUBSCRIBER/DOWNLOADER replicas
    with broker diversity, a Redis Cluster backing store, and singleton
    roles (CLEANER/REPORTER/REPLAYER) participating in leader election

@@ -58,6 +58,7 @@ notes/
 examples/**/downloads/
 examples/**/logs/
 examples/**/logs-*/
+examples/**/valkey-data/
 examples/**/letsencrypt/
 
 # ...but DO keep the .env.example templates documenting required
