@@ -133,6 +133,11 @@ src/
 fixtures/          # example configuration files (valid, cleaner-only, intentionally invalid)
 ```
 
+## Authors
+
+- **Remy Giraud ([golfvert](https://github.com/golfvert))**: architecture, concept and design of wis2hauler, and the original Node-RED implementation (`nodered/flows.json`) this code is ported from. All design decisions are recorded in [`docs/decisions/`](docs/decisions/).
+- The TypeScript/Bun code was written by Claude (Anthropic), working from that design and under Remy Giraud's direction.
+
 ## License
 
 Apache License 2.0 — see [`LICENSE`](LICENSE). Contributions are welcome via pull request.

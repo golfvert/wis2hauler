@@ -1,0 +1,5 @@
+# Local git: map earlier machine-generated addresses to the author.
+# (GitHub's contributor graph ignores .mailmap; this only fixes git log/shortlog.)
+golfvert <remy@giraud.me> <remy@dosso.local>
+golfvert <remy@giraud.me> <remy@Mac.lan>
+golfvert <remy@giraud.me> Remy Giraud <remy@giraud.me>

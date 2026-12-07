@@ -7,6 +7,7 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 ## [Unreleased]
 
 ### Docs
+- README: Authors section (architecture, concept and Node-RED original by Remy Giraud / golfvert; code written by Claude); `package.json` `author`; `.mailmap`.
 - Example compose files and `docs/deployment.md` use `ghcr.io/golfvert/wis2hauler:2026.12.2`.
 - The master/backup (ARBITER) setup section moved from `docs/deployment.md` to `docs/configuration-and-roles.md` ("Master/backup on two hosts (ARBITER)"), unchanged; links updated.
 - New example `examples/04-master-backup`: example 01 on two hosts, paired by ARBITER (master/backup, takeover replay, Valkey persistence, firewall note).
