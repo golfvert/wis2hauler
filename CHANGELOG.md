@@ -4,7 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions are `YYYY.M.X`
 
 Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, so they are terse. Decisions behind them are in `docs/decisions/`. From now on, add an entry with each change.
 
-## [Unreleased]
+## [2026.12.1] - 2026-12-07
 
 ### Added
 - **New role `ARBITER`: static master/backup across two hosts** (ADR 0014). Two complete instances, each with its own Redis; one `ARBITER` replica on each side, configured in a new `arbiter:` section (`status: master|backup`, `heartbeat-interval`, `heartbeat-ttl`, `failover-after`, `failback-after`, and on the backup `peer.redis` = the master's Redis).
