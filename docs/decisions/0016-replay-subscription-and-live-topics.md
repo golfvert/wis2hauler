@@ -1,0 +1,93 @@
+# 0016. Make global replay work: shared replay-id, replay subscription, live topics
+
+- Status: proposed
+- Date: 2026-12-07
+- Related: ADR 0005, 0014, 0015; `src/main.ts` (`processUuid`), `src/election/run.ts` (`deriveHeartbeatTopics`), `src/election/elect.ts`, `src/replayer/discovery.ts`, `src/replayer/replay.ts`, `src/replayer/run.ts`, `src/subscriber/subscription-gate.ts`, `src/subscriber/ingest.ts` (`stripReplayPrefix`), `nodered/flows.json`
+
+## Context
+
+### How global replay works (WIS2)
+REPLAYER asks the Global Replay service (`replayer.global-replay-url`) to replay a time window for one topic:
+
+```
+POST <global-replay-url>
+{"inputs": {"datetime": "<from>/<to>", "subscriber-id": "<id>", "topic": "origin/a/wis2/..."}}
+```
+
+The service republishes the matching notifications on:
+
+```
+replay/a/wis2/<global-replay centre-id>/<id>/<original topic>
+```
+
+`<id>` keeps one requester's replay apart from everyone else's. To receive the replay, the requester has to subscribe to that prefix with the same `<id>`.
+
+### How the original Node-RED flow did it
+One uuid per Node-RED process:
+- **Created:** at startup, once the config is validated (Setup tab: inject "Check Config" → … → "Valid" → link → function "UUID": `crypto.randomUUID()`, `global.set("uuid")`). Held in memory only, so a new one at every restart.
+- **Used for four things:**
+  1. Heartbeat: `HSET wis2gc:configuration <worker>:uuid <uuid>`.
+  2. Leader election: the "Elect" functions (Cleaner, Reporter, Replayer) pick the lowest alive uuid as primary.
+  3. Subscription: change node "Configuration" builds `global.topic` = whitelist + `replay/a/wis2/<global-replay>/<uuid>/#`, each as `{topic, qos}`. "Subscribe" feeds that list to the GB1/GB2 `mqtt in` nodes, and the heartbeat advertises the same list. "Updates" swaps the whitelist on `/set` and keeps the replay entry (`keep_replay: true`).
+  4. Replay request: change node "Extract" sends `"subscriber-id": $globalContext("uuid")`, the REPLAYER process's own uuid.
+
+Limits of that design: a replay reaches SUBSCRIBERs only when they run **in the same process** as the REPLAYER primary (each process subscribes with its own uuid), and a restart changes the uuid, so a replay in progress is lost.
+
+### What this port does today
+- `main.ts` creates `processUuid = randomUUID()` once per process and uses it for the heartbeat, the election and `subscriber-id`, as the original did.
+- **Nothing subscribes to `replay/...`.** The heartbeat advertises `replay/a/wis2/<global-replay>/<uuid>/#`, but SUBSCRIBER subscribes only to the `subscribe` list. This is the original's step 3, lost in the port. Replayed notifications are not received at all. The pipeline is otherwise ready: ingest and override already strip `replay/a/wis2/<centre>/<id>/`.
+- **The heartbeat advertises the YAML `subscribe` list**, built once at startup. Since ADR 0015 made `subscribe` live, a runtime change is not seen by REPLAYER, which replays the old topics.
+- **`global-replay` set through `POST /replayer`** is stored only in the REPLAYER primary's memory, so it can never reach a SUBSCRIBER process.
+- The same-process limit of the original applies.
+
+## Decision (proposed)
+
+### 1. A shared replay-id, separate from the process uuid
+- The per-process uuid stays as it is, for the heartbeat and the election. Sharing it would break the election, which picks the lowest uuid.
+- A new **replay-id**, one per instance (one Redis), is used for both `subscriber-id` and the replay topic.
+- **Created:** a random UUIDv4 (same format the original sent), stored in the instance's Redis as `wis2gc:replay-id` with **no expiry**. The first process that needs it runs `SET wis2gc:replay-id <uuid> NX` and then reads the key back (or `SET … NX GET` on Redis 7+), so concurrent first starts all end up with the winner's value. Single key: ADR 0005 does not apply.
+- **Never cached:**
+  - REPLAYER reads the key for **every** replay request.
+  - SUBSCRIBERs re-read it on the existing one-second poll (the ADR 0014 sync loop). If it changes, the subscription gate swaps the replay patterns like any other list change.
+- **Restarts don't change it.** A restarted process reads the existing key; `SET NX` writes only when the key is absent. The id changes only if the key is lost: Redis without persistence restarted, a flush, a failover to a replica that didn't have it yet, eviction under an `allkeys-*` policy, or a manual delete. The next process then creates a new one, the others follow within about a second, and replays requested in that second or still in progress are lost. That is no worse than the original, which lost in-progress replays on every restart.
+- **Optional override:** `replayer.subscriber-id` (YAML), for a deployment that needs a fixed value. It must then be identical in every config of the instance, and is validated as one MQTT topic level (no `/`, `+`, `#`).
+- **Master/backup (ADR 0014):** each instance has its own Redis, so each gets its own replay-id. No cross-talk.
+
+### 2. SUBSCRIBER subscribes to the replay topic, one pattern per subscribe entry
+- When `global-replay` is set and the instance is not halted, the subscription gate's wanted list becomes, for each pattern `P` in the live `subscribe` list:
+  `P` and `replay/a/wis2/<global-replay>/<replay-id>/P`, at `subscriber.mqtt.qos`.
+- **Not one `/#` per id.** When several queues share one Redis (split-queue deployments), a single `replay/…/<replay-id>/#` would deliver queue A's replay to queue B's SUBSCRIBERs too, which would queue it on the wrong queue. One replay pattern per `subscribe` entry means each SUBSCRIBER receives only replays of its own topics.
+- The replay patterns follow `subscribe` changes (ADR 0015), `process-mode` (ADR 0014) and replay-id changes automatically, because they are part of the gate's wanted list. This matches the original's `keep_replay`.
+- `exclude`, `override` and the built-in safety rules apply to replayed notifications as to live ones, since ingest strips the prefix first. Duplicates of live notifications are removed by the existing `wnm.id` / `data_id` dedup.
+
+### 3. The heartbeat advertises the live list
+- The heartbeat's `topics` field is rebuilt on every beat from the live `subscribe` list (`RuntimeConfigStore.subscribeView()`) and the current replay patterns, at `subscriber.mqtt.qos`.
+- REPLAYER's discovery is unchanged: the union of topics advertised by replicas alive within 60 s, `replay/...` entries excluded.
+
+### 4. `global-replay` is instance-wide
+- Stored in Redis (`wis2gc:global-replay`), seeded from `subscriber.mqtt.global-replay` at startup **only when the key is absent**, and synced by the same one-second loop as `process-mode`.
+- `POST /replayer {"global-replay": "..."}` writes the key, so it reaches every SUBSCRIBER of the instance. `GET /get?key=global-replay` returns the synced value.
+- The value is validated as one MQTT topic level. A way to clear it (back to no replay subscription) is needed: `"global-replay": null`.
+
+## Options considered (and rejected)
+- **Per-process uuid as subscriber-id, one request per (topic, SUBSCRIBER).** Exact routing, but N SUBSCRIBERs on the same topics means N replays of the same data. Each restart still changes the id.
+- **replay-id in the YAML only.** Easy to get out of sync between the configs of one instance, and a copied config would share the id with another deployment. Kept as an optional override only.
+- **replay-id derived from `centre-id` (+ `queue`), e.g. UUIDv5.** Needs no Redis, but master and backup get the same id, and anyone can compute it.
+- **One `replay/a/wis2/<centre>/<replay-id>/#` subscription.** Simpler, but wrong with several queues on one Redis (see 2).
+- **`global-replay` stays per-process.** It could never reach SUBSCRIBER processes, so replay would only ever work in a single-process deployment.
+
+## Consequences
+- Global replay works end to end, including split-role and split-queue deployments.
+- Each GB connection carries twice as many subscriptions while `global-replay` is set.
+- REPLAYER replays the topics SUBSCRIBERs actually use, including runtime changes.
+- Two more single keys per instance Redis (`wis2gc:replay-id`, `wis2gc:global-replay`), read by the existing one-second poll.
+- Deployment note: Redis persistence (RDB/AOF), and no `allkeys-*` eviction. This already matters for queues and dedup keys and now also keeps the replay-id stable.
+- User-visible: `global-replay` becomes instance-wide and survives restarts (CHANGELOG, `docs/admin-api.md`). `replayer.subscriber-id` is a new optional key.
+
+## Open points
+1. Confirm against the WIS2 Guide / Global Replay service: the accepted `subscriber-id` format (assumed: any single topic level; a UUIDv4 is the safe choice) and the republish topic layout (assumed from the original's handling of `replay/a/wis2/<centre>/<id>/...`).
+2. Is the optional `replayer.subscriber-id` override wanted at all, or Redis-generated only?
+3. Should `global-replay` seeding from YAML overwrite the Redis value at startup (YAML wins) or only fill an absent key (runtime wins, proposed)?
+
+## Verification
+Not implemented. Code reading only: the paths above and `nodered/flows.json` nodes "UUID" (78d502b560d7183e), heartbeat `ua_hb_build`, "Configuration" (5ebe61e8fc4d96df), "Subscribe" / "Unsubscribe", "Updates" (30242c4b943ce6ef), "Extract" (e3b0788194a2af48), "Get sub" (5f4432882ae42dfb), the three "Elect" functions. NOT checked: the Global Replay service itself.
