@@ -27,6 +27,7 @@ import {
 	KNOWN_ARBITER,
 	KNOWN_ARBITER_PEER,
 	ARBITER_DEFAULTS,
+	TAKEOVER_REPLAY_MAX_S,
 	KNOWN_REPORTER,
 	KNOWN_SECTIONS,
 	type Role,
@@ -311,6 +312,10 @@ export function validateConfig(input: unknown): ValidationResult {
 		const peer = isObject(a.peer) ? a.peer : undefined;
 		if (a.status === 'backup' && !(peer && isObject(peer.redis))) errors.push('arbiter.peer.redis: required when arbiter.status is backup (the master\'s Redis)');
 		if (a.status === 'master' && peer) errors.push('arbiter.peer: not allowed when arbiter.status is master (only the backup reads its peer)');
+		// ADR 0017: the margin is capped by a config check, not a second key.
+		const tr = a['takeover-replay'];
+		if (typeof tr === 'number' && tr > TAKEOVER_REPLAY_MAX_S) errors.push(`arbiter.takeover-replay: ${tr}s is above the maximum of ${TAKEOVER_REPLAY_MAX_S}s (15 minutes)`);
+		if (tr !== undefined && a.status === 'master') warnings.push('arbiter.takeover-replay: ignored when arbiter.status is master (only the backup takes over)');
 		if (peer && isObject(peer.redis)) {
 			const r = peer.redis;
 			checkUnknown(r, KNOWN_REDIS, 'arbiter.peer.redis', warnings);
@@ -320,7 +325,10 @@ export function validateConfig(input: unknown): ValidationResult {
 		}
 		if (peer) checkUnknown(peer, KNOWN_ARBITER_PEER, 'arbiter.peer', warnings);
 		if (isString(a.status)) {
-			infos.push(`arbiter: status=${a.status}, heartbeat ${num('heartbeat-interval')}s/ttl ${num('heartbeat-ttl')}s, failover after ${num('failover-after')}s, failback after ${num('failback-after')}s`);
+			infos.push(
+				`arbiter: status=${a.status}, heartbeat ${num('heartbeat-interval')}s/ttl ${num('heartbeat-ttl')}s, failover after ${num('failover-after')}s, failback after ${num('failback-after')}s` +
+					(a.status === 'backup' ? (typeof tr === 'number' ? `, takeover replay margin ${tr}s` : ', no takeover replay') : ''),
+			);
 		}
 	}
 

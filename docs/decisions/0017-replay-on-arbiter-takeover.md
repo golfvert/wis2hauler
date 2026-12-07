@@ -1,6 +1,6 @@
 # 0017. Replay the failover gap when the backup takes over
 
-- Status: proposed
+- Status: accepted (implemented 2026-12-07)
 - Date: 2026-12-07
 - Related: ADR 0002, 0003, 0014, 0016; `src/arbiter/run.ts`, `src/arbiter/decide.ts`, `src/replayer/run.ts`, `src/config/validate.ts`
 
@@ -12,8 +12,8 @@ With ARBITER (ADR 0014), notifications published between the master's failure an
 
 Global replay now works (ADR 0016), so the backup can ask the Global Replay service for that window.
 
-## Decision (proposed)
-Agreed with the Maintainer, 2026-12-07: Redis hand-off, no default, a config check instead of a second parameter.
+## Decision
+Accepted by the Maintainer, 2026-12-07. Agreed with the Maintainer, 2026-12-07: Redis hand-off, no default, a config check instead of a second parameter.
 
 ### Config
 - New key `arbiter.takeover-replay`: the safety margin in seconds.
@@ -64,4 +64,13 @@ to   = '..'   (open-ended: up to now)
 None.
 
 ## Verification
-Not implemented.
+Implemented 2026-12-07 (`src/replayer/replay-request.ts`, `src/arbiter/run.ts`, `src/replayer/run.ts`, `src/config/schema.ts`, `src/config/validate.ts`). Implementation details:
+- The request is written only once `process-mode run` has been stored; if that write fails, the next tick retries the takeover and then writes the request, with the window still from the first unhealthy observation.
+- A request that cannot be written is logged as an error and not retried.
+- The REPLAYER primary first `GET`s the key, and takes it with `GETDEL` only when `not-before` has passed; a malformed request is taken and discarded (error).
+- The POST /replayer `replay` path and the takeover request share `requestReplay()` (global-replay check, replay-id, one request per advertised topic).
+
+Checks:
+- `bun run typecheck` clean; `bun test`: 691 pass, 0 fail (new: `src/replayer/__tests__/replay-request.test.ts`, takeover cases in `src/arbiter/__tests__/run.test.ts`, `takeover-replay` validation).
+- Real Valkey 9.0.6, two throwaway containers (master and backup Redis), real `runArbiter` on both and the real REPLAYER poll against the backup's Redis (the replay POST itself replaced by a log line), timers 1/3/4/5 s, margin 60 s: master Redis stopped → backup took over 4 s later and wrote `wis2gc:replay-request` (PTTL ≈ 900 000 ms) with `from` = stop time − 62.8 s (60 s margin + 3 s TTL, detection immediate); the poll took it 6.8 s after the takeover (5 s delay + 2 s poll) and the key was gone.
+- NOT run: an actual request to a Global Replay service; a full `runReplayer` (election + HTTP) process; two separate hosts; Redis Cluster (single key).

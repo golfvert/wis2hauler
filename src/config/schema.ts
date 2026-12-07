@@ -351,6 +351,9 @@ export const ArbiterSection = Type.Object(
 		'heartbeat-ttl': Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
 		'failover-after': Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
 		'failback-after': Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+		// ADR 0017: backup only, safety margin of the takeover replay. No default:
+		// absent = no replay. At most TAKEOVER_REPLAY_MAX_S (validate.ts).
+		'takeover-replay': Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
 		peer: Type.Optional(Type.Object({ redis: RedisConfig }, { additionalProperties: true })),
 	},
 	{ additionalProperties: true },
@@ -363,6 +366,9 @@ export const ARBITER_DEFAULTS = {
 	'failover-after': 30,
 	'failback-after': 60,
 } as const;
+
+/** ADR 0017: arbiter.takeover-replay above this (15 min) is a config error. */
+export const TAKEOVER_REPLAY_MAX_S = 900;
 
 export const ReporterSection = Type.Object(
 	{
@@ -408,6 +414,6 @@ export const KNOWN_S3ACCESS = ['url', 'accesskey', 'secretkey', 'bucket', 'regio
 export const KNOWN_CLEANER = ['keep-in-cache', 'redis-gc-threshold-seconds'] as const;
 export const KNOWN_REPLAYER = ['global-replay-url'] as const;
 export const KNOWN_REPORTER = ['keep-ip-address'] as const;
-export const KNOWN_ARBITER = ['status', 'heartbeat-interval', 'heartbeat-ttl', 'failover-after', 'failback-after', 'peer'] as const;
+export const KNOWN_ARBITER = ['status', 'heartbeat-interval', 'heartbeat-ttl', 'failover-after', 'failback-after', 'takeover-replay', 'peer'] as const;
 export const KNOWN_ARBITER_PEER = ['redis'] as const;
 export const KNOWN_SECTIONS = ['global', 'subscriber', 'downloader', 'cleaner', 'replayer', 'reporter', 'arbiter'] as const;

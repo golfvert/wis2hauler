@@ -345,7 +345,7 @@ describe('validateConfig — arbiter (ADR 0014)', () => {
 		expect(withArbiter({ status: 'master' }).errors).toEqual([]);
 		const r = withArbiter({ status: 'backup', peer });
 		expect(r.errors).toEqual([]);
-		expect(r.infos).toContain('arbiter: status=backup, heartbeat 2s/ttl 10s, failover after 30s, failback after 60s');
+		expect(r.infos).toContain('arbiter: status=backup, heartbeat 2s/ttl 10s, failover after 30s, failback after 60s, no takeover replay');
 	});
 
 	test('ARBITER role without section, bad status, backup without peer, master with peer', () => {
@@ -364,6 +364,18 @@ describe('validateConfig — arbiter (ADR 0014)', () => {
 	test('single-mode peer with two nodes is rejected; section without the role warns', () => {
 		expect(withArbiter({ status: 'backup', peer: { redis: { mode: 'single', nodes: ['a:1', 'b:2'] } } }).valid).toBe(false);
 		expect(withArbiter({ status: 'master' }, 'CLEANER').warnings).toContain('arbiter: section is present but ARBITER is not in global.roles — ignored');
+	});
+
+	test('takeover-replay (ADR 0017): at most 900 s, ignored with a warning on a master', () => {
+		const ok = withArbiter({ status: 'backup', peer, 'takeover-replay': 900 });
+		expect(ok.errors).toEqual([]);
+		expect(ok.infos).toContain('arbiter: status=backup, heartbeat 2s/ttl 10s, failover after 30s, failback after 60s, takeover replay margin 900s');
+		expect(withArbiter({ status: 'backup', peer, 'takeover-replay': 901 }).errors).toContain('arbiter.takeover-replay: 901s is above the maximum of 900s (15 minutes)');
+		expect(withArbiter({ status: 'backup', peer, 'takeover-replay': 0 }).valid).toBe(false);
+		expect(withArbiter({ status: 'backup', peer, 'takeover-replay': 'two minutes' }).valid).toBe(false);
+		const master = withArbiter({ status: 'master', 'takeover-replay': 120 });
+		expect(master.valid).toBe(true);
+		expect(master.warnings).toContain('arbiter.takeover-replay: ignored when arbiter.status is master (only the backup takes over)');
 	});
 });
 

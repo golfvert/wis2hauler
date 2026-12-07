@@ -206,3 +206,74 @@ describe('runArbiterLoop', () => {
 		expect(pm.sets).toEqual([]);
 	});
 });
+
+describe('takeover replay (ADR 0017)', () => {
+	function withReplay(opts: { gr?: string | null } = {}) {
+		const t = setup('backup', { stored: 'halt', peer: null });
+		const written: { record: unknown; ttlMs: number }[] = [];
+		t.deps.takeoverReplayMs = 120_000;
+		t.deps.replayRequests = { write: async (record, ttlMs) => void written.push({ record, ttlMs }), peek: async () => null, take: async () => null };
+		if (opts.gr !== null) t.runtime.setGlobalReplay(opts.gr ?? 'gr-x');
+		return { ...t, written };
+	}
+
+	test('on takeover, writes the gap window to the own Redis', async () => {
+		const { deps, written, advance, lines } = withReplay();
+		const state = initialLoopState();
+		advance(1_000_000);
+		await arbiterTick(deps, state); // first unhealthy at t=1000 s
+		advance(30_000);
+		await arbiterTick(deps, state); // takeover at t=1030 s
+		expect(written).toEqual([
+			{ record: { from: new Date(1_000_000 - 10_000 - 120_000).toISOString(), to: '..', 'not-before': 1_030_000 + 5_000, reason: 'arbiter takeover' }, ttlMs: 900_000 },
+		]);
+		expect(lines.log.at(-1)).toStartWith('ARBITER: takeover replay requested: ');
+	});
+
+	test('skipped with a warning when global-replay is unset', async () => {
+		const { deps, written, advance, lines } = withReplay({ gr: null });
+		const state = initialLoopState();
+		await arbiterTick(deps, state);
+		advance(30_000);
+		await arbiterTick(deps, state);
+		expect(written).toEqual([]);
+		expect(lines.warn).toContain('ARBITER: takeover replay skipped: global-replay is not set on this instance, so the replay could not be received');
+	});
+
+	test('no takeover-replay: nothing written', async () => {
+		const { deps, written, advance } = withReplay();
+		delete deps.takeoverReplayMs;
+		const state = initialLoopState();
+		await arbiterTick(deps, state);
+		advance(30_000);
+		await arbiterTick(deps, state);
+		expect(written).toEqual([]);
+	});
+
+	test('process-mode write fails: no request until the takeover succeeds, window from the first unhealthy observation', async () => {
+		const { deps, written, pm, advance } = withReplay();
+		const state = initialLoopState();
+		await arbiterTick(deps, state); // t=0
+		advance(30_000);
+		pm.fail = true;
+		await arbiterTick(deps, state);
+		expect(written).toEqual([]);
+		pm.fail = false;
+		advance(2_000);
+		await arbiterTick(deps, state);
+		expect(written).toHaveLength(1);
+		expect((written[0]!.record as { from: string }).from).toBe(new Date(-130_000).toISOString());
+	});
+
+	test('failback writes nothing', async () => {
+		const { deps, written, advance, peerState } = withReplay();
+		deps.runtime.applyPatch({ 'process-mode': 'run' });
+		peerState.value = MASTER_RUN;
+		const state = initialLoopState();
+		await arbiterTick(deps, state);
+		advance(60_000);
+		await arbiterTick(deps, state);
+		expect(deps.runtime.getProcessMode()).toBe('halt');
+		expect(written).toEqual([]);
+	});
+});

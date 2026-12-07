@@ -264,6 +264,7 @@ A singleton (elected) role that replays historical WIS2 notifications on request
 
 - **`discovery.ts`** — reads the same shared election hash to discover every distinct topic currently subscribed to across the whole deployment (using its own, more generous 60-second alive threshold — deliberately distinct from the 8-second election threshold).
 - **`request.ts`** — validates a `POST /replayer` body and turns a `{from, to}` minutes-ago pair into ISO datetime bounds.
+- **`replay-request.ts`** — the takeover replay hand-off (ADR 0017): the `wis2gc:replay-request` record, the window (`takeoverReplayRecord`), and the REPLAYER primary's 2 s poll that takes a due request with `GETDEL` and sends it through `run.ts`'s `requestReplay`.
 - **`replay.ts`** — builds and rate-limits (one request per 10 seconds) the actual outbound replay requests to `replayer.global-replay-url`, one per discovered topic.
 - **`run.ts`** — top-level wiring: runs election and registers `GET /replayer/primary` + `POST /replayer` (403 for non-primary instances) on the shared HTTP router. `POST /replayer` (`buildReplayerResponse`) writes `global-replay` to Redis and then the local `RuntimeConfigStore`, and for a `{from, to}` request reads the instance replay-id from Redis and fires `replay.ts` with it (ADR 0016).
 

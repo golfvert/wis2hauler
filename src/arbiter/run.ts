@@ -25,6 +25,7 @@ import { abortableSleep } from '../admin/process-mode.ts';
 import { createRedisConnection, type RedisConnection } from '../redis/ioredis-store.ts';
 import { withTimeout } from '../redis/with-timeout.ts';
 import { arbiterHeartbeatKey } from '../wis2/redis-keys.ts';
+import { IoredisReplayRequestStore, REPLAY_REQUEST_TTL_MS, takeoverReplayRecord, type ReplayRequestStore } from '../replayer/replay-request.ts';
 import { decideBackup, initialBackupState, observePeer, type ArbiterHeartbeat, type BackupState, type PeerObservation } from './decide.ts';
 
 export interface ArbiterOwnStore {
@@ -76,6 +77,10 @@ export interface ArbiterDeps {
 	sleep: (ms: number) => Promise<void>;
 	/** Bound on each Redis call; defaults to the heartbeat interval. */
 	readTimeoutMs?: number;
+	/** ADR 0017: arbiter.takeover-replay in ms (backup only); absent = no replay on takeover. */
+	takeoverReplayMs?: number;
+	/** Own Redis, where the REPLAYER primary picks the request up. Required with takeoverReplayMs. */
+	replayRequests?: ReplayRequestStore;
 }
 
 /** Mutable per-loop state, exposed for tests. */
@@ -106,15 +111,37 @@ function describeObservation(obs: PeerObservation, error?: string): string {
 	}
 }
 
-async function setMode(deps: ArbiterDeps, mode: ProcessMode, why: string): Promise<void> {
+async function setMode(deps: ArbiterDeps, mode: ProcessMode, why: string): Promise<boolean> {
 	try {
 		await withTimeout(deps.processMode.set(mode), deps.readTimeoutMs ?? deps.intervalMs);
 	} catch (err) {
 		deps.log.error(`ARBITER: could not set process-mode ${mode} (${why}), retrying next tick: ${err instanceof Error ? err.message : String(err)}`);
-		return;
+		return false;
 	}
 	deps.runtime.applyPatch({ 'process-mode': mode });
 	deps.log.log(`ARBITER: process-mode -> ${mode} (${why})`);
+	return true;
+}
+
+/**
+ * ADR 0017: after a takeover, hand the REPLAYER primary a replay of the
+ * gap through the own Redis. Skipped (warning) when global-replay is
+ * unset, since no SUBSCRIBER would receive it.
+ */
+async function requestTakeoverReplay(deps: ArbiterDeps, unhealthySince: number, now: number): Promise<void> {
+	if (deps.takeoverReplayMs === undefined || !deps.replayRequests) return;
+	if (deps.runtime.getGlobalReplay() === null) {
+		deps.log.warn('ARBITER: takeover replay skipped: global-replay is not set on this instance, so the replay could not be received');
+		return;
+	}
+	const record = takeoverReplayRecord(unhealthySince, deps.ttlMs, deps.takeoverReplayMs, now);
+	try {
+		await withTimeout(deps.replayRequests.write(record, REPLAY_REQUEST_TTL_MS), deps.readTimeoutMs ?? deps.intervalMs);
+	} catch (err) {
+		deps.log.error(`ARBITER: takeover replay request could not be written: ${err instanceof Error ? err.message : String(err)}`);
+		return;
+	}
+	deps.log.log(`ARBITER: takeover replay requested: ${record.from}/.. (margin ${Math.round(deps.takeoverReplayMs / 1000)}s), sent by the REPLAYER primary from ${new Date(record['not-before']).toISOString()}`);
 }
 
 /**
@@ -174,7 +201,8 @@ export async function arbiterTick(deps: ArbiterDeps, state: ArbiterLoopState): P
 	state.backup = decision.state;
 	if (decision.action === 'run') {
 		const secs = Math.round((now - (decision.state.unhealthySince ?? now)) / 1000);
-		await setMode(deps, 'run', `taking over: ${describeObservation(obs, error)} for ${secs}s`);
+		const since = decision.state.unhealthySince ?? now;
+		if (await setMode(deps, 'run', `taking over: ${describeObservation(obs, error)} for ${secs}s`)) await requestTakeoverReplay(deps, since, now);
 	} else if (decision.action === 'halt') {
 		const secs = Math.round((now - (decision.state.healthySince ?? now)) / 1000);
 		await setMode(deps, 'halt', `giving back: master healthy for ${secs}s`);
@@ -202,11 +230,14 @@ export async function runArbiter(
 	const peerRedis = a.status === 'backup' ? a.peer?.redis : undefined;
 	if (a.status === 'backup' && !peerRedis) throw new Error('arbiter.status is backup but arbiter.peer.redis is missing (validation should have caught this)');
 
-	const own = new IoredisArbiterOwnStore(createRedisConnection(config.global.redis));
 	const peer = peerRedis ? new IoredisArbiterPeerStore(createRedisConnection(peerRedis, { enableOfflineQueue: false })) : null;
 	const sec = (k: keyof typeof ARBITER_DEFAULTS): number => (a[k] ?? ARBITER_DEFAULTS[k]) * 1000;
+	// ADR 0017: backup only (ignored on a master, validate.ts warns); written to the own Redis.
+	const takeoverReplay = a.status === 'backup' ? a['takeover-replay'] : undefined;
+	const ownConn = createRedisConnection(config.global.redis);
+	const own = new IoredisArbiterOwnStore(ownConn);
 
-	log.log(`ARBITER: starting as ${a.status}${peerRedis ? `, peer ${peerRedis.nodes.join(',')}` : ''}`);
+	log.log(`ARBITER: starting as ${a.status}${peerRedis ? `, peer ${peerRedis.nodes.join(',')}` : ''}${a.status === 'backup' ? (takeoverReplay !== undefined ? `, takeover replay margin ${takeoverReplay}s` : ', no takeover replay') : ''}`);
 	try {
 		await runArbiterLoop(
 			{
@@ -223,6 +254,7 @@ export async function runArbiter(
 				log,
 				now: Date.now,
 				sleep: (ms) => abortableSleep(ms, signal),
+				...(takeoverReplay !== undefined ? { takeoverReplayMs: takeoverReplay * 1000, replayRequests: new IoredisReplayRequestStore(ownConn) } : {}),
 			},
 			signal,
 		);

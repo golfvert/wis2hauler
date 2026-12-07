@@ -6,6 +6,11 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 
 ## [Unreleased]
 
+### Added
+- **Takeover replay for ARBITER** (ADR 0017): new optional key `arbiter.takeover-replay` (seconds, **no default**: absent = no replay). When the backup takes over, it asks the Global Replay service for the gap, from the first unhealthy observation − `heartbeat-ttl` − this margin, up to now. The backup ARBITER writes the request to its own Redis (`wis2gc:replay-request`, expires after 15 min); the instance's REPLAYER primary takes it 5 s later (so SUBSCRIBERs are subscribed to the replay topics) and sends it like `POST /replayer`. Needs a REPLAYER and `global-replay` on the backup instance; skipped with a warning when `global-replay` is unset. No replay on failback.
+  - Above 900 s (15 min) is a config error. Set on a master: ignored, with a warning.
+  - Duplicates: the backup re-downloads what the master already had in that window.
+
 ### Fixed
 - **Global replay now works** (ADR 0016). Before, replayed notifications were never received: nothing subscribed to `replay/a/wis2/...`, the replay request's `subscriber-id` was the REPLAYER process uuid (matching a SUBSCRIBER only in the same process, and changing at every restart), the replayed topics were the YAML `subscribe` lists, and `global-replay` set with `POST /replayer` stayed in one process.
   - One **replay-id** per instance: a UUID in Redis (`wis2gc:replay-id`, no expiry), created by the first replica that needs it, unchanged by restarts. Sent as `subscriber-id` (the Global Replay service requires a UUID). `GET /get?key=replay-id` shows it.
@@ -20,7 +25,6 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 - `deployment.md`: run Redis with persistence and without `allkeys-*` eviction (now also keeps the replay-id stable).
 
 ### Docs
-- ADR 0017 (proposed): replay the failover gap when the ARBITER backup takes over (`arbiter.takeover-replay`).
 - Example compose files and `docs/deployment.md` use `ghcr.io/golfvert/wis2hauler:2026.12.1`.
 
 ## [2026.12.1] - 2026-12-07

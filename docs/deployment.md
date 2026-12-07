@@ -232,6 +232,7 @@ What happens:
 | Both up | Master runs. Backup stays `halt`: no GB1/GB2 subscription, no downloads. CLEANER/REPORTER keep running on both. |
 | Master host, master Redis or master ARBITER down for `failover-after` (default 30 s) | Backup switches its instance to `run`. Takeover time ≈ `heartbeat-ttl` (key expiry, when only the ARBITER died) + `failover-after` + SUBSCRIBER re-subscribe. |
 | Master put in `halt` on purpose (maintenance) for `failover-after` | Backup takes over. |
+| Takeover with `arbiter.takeover-replay` set on the backup | The backup also replays the gap through the Global Replay service: from the first unhealthy observation − `heartbeat-ttl` − the margin, up to now, sent ~5 s after the takeover by the backup's REPLAYER primary. Needs `global-replay` set and a REPLAYER on the backup instance. Re-downloads (duplicates) what the master already had in that window. |
 | Master back and healthy for `failback-after` (default 60 s) | Backup switches back to `halt`. |
 | Link between the hosts down, both alive | **Split brain:** the backup takes over while the master keeps running. Both download and publish; duplicates are accepted. Ends when the link returns. |
 
@@ -239,6 +240,7 @@ Requirements and limits:
 - **Redis A must be reachable from host B** (the backup's `peer.redis`). Redis has **no authentication** here: anything that can reach Redis A's port has full access to it. **Firewall Redis A's port to host B only** (and to host A's own replicas).
 - Nothing reaches host A from host B except that `GET`; host B is never reached from host A.
 - Each instance has its own dedup state: after a takeover the backup re-downloads whatever the global brokers deliver.
+- Without `takeover-replay`, notifications published during the detection delay (and the master's unprocessed backlog) are lost. With it, choose a margin that covers the master's normal backlog (e.g. 120 s); a master that died before the backup started is covered only for that window.
 - `download-url`s published by the master point at host A: they become unreachable while host A is down. Accepted (ADR 0014).
 - A manual `POST /set {"process-mode": ...}` on the backup is overridden at the ARBITER's next takeover or give-back.
 - Check which side is active with `GET /get?key=process-mode` on any replica of each instance, and in the `Arbiter Process` log (`hauler-arbiterprocess-*.info.log`).

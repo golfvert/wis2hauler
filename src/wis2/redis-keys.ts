@@ -140,6 +140,10 @@ export const arbiterHeartbeatKey = (): string => 'wis2gc:arbiter:heartbeat';
 export const replayIdKey = (): string => 'wis2gc:replay-id';
 export const globalReplayKey = (): string => 'wis2gc:global-replay';
 
+// ADR 0017: a replay request handed from the backup ARBITER to the
+// REPLAYER primary of the same instance. JSON, PX 15 min, taken with GETDEL.
+export const replayRequestKey = (): string => 'wis2gc:replay-request';
+
 // "Schedule" (657fefb1a3a5afae): ZADD target for a file's scheduled
 // local-disk deletion time, scored by the millis deadline.
 export const cleanerPendingKey = (): string => 'wis2gc:cleaner:pending';

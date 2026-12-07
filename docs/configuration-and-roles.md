@@ -362,6 +362,7 @@ arbiter:
   heartbeat-ttl: 10           # seconds, default 10, must be > heartbeat-interval
   failover-after: 30          # seconds, default 30 (backup only)
   failback-after: 60          # seconds, default 60 (backup only)
+  takeover-replay: 120        # seconds, NO default: absent = no replay on takeover (backup only, max 900)
   peer:                       # backup: required. master: not allowed.
     redis:                    # the MASTER's Redis, same shape as global.redis
       mode: single
@@ -375,11 +376,13 @@ arbiter:
 | `heartbeat-ttl` | Expiry of the heartbeat key. When the master ARBITER stops, its key disappears this long after the last write. |
 | `failover-after` | Backup: the master must look unhealthy (heartbeat missing, master's Redis unreachable, or master in `halt`) **continuously** this long before the backup switches its own instance to `run`. |
 | `failback-after` | Backup: the master must look healthy (heartbeat present, mode `run`) **continuously** this long before the backup switches back to `halt`. |
+| `takeover-replay` | Backup only, optional, **no default**. When set, a takeover also asks the Global Replay service for the gap: from the first unhealthy observation − `heartbeat-ttl` − this margin, up to now. The margin should cover the master's normal download backlog. Above 900 (15 min) is a config error; on a master it is ignored with a warning. Needs a REPLAYER and `global-replay` on the backup instance. ADR 0017. |
 | `peer.redis` | Backup only: the master's Redis, read-only use (one `GET` per interval). `mode`, `nodes`, optional `password`, as `global.redis`. |
 
 What the ARBITER does:
 - **Both:** every `heartbeat-interval`, `SET wis2gc:arbiter:heartbeat {"status","mode","worker"} PX <heartbeat-ttl>` in **its own** Redis.
 - **Master:** nothing else. It never reads the backup and never changes its own `process-mode`.
+- **Backup with `takeover-replay`:** on takeover, writes `wis2gc:replay-request` (`from`, `to: ..`, `not-before` = takeover + 5 s; expires after 15 min) to its own Redis. The instance's REPLAYER primary checks it every 2 s, takes it and sends the replay like `POST /replayer`. Skipped, with a warning, when `global-replay` is unset.
 - **Backup:** reads the master's key from the master's Redis and sets **its own instance's** `process-mode` (instance-wide, see [`admin-api.md`](admin-api.md#31-process-mode-any-role-instance-wide)): `run` to take over, `halt` to give back. On a fresh instance (no `process-mode` set yet) it starts with `halt`; after a restart it keeps whatever mode was stored.
 
 Neither side ever writes to the other's Redis. One ARBITER per instance is enough (two on the same instance are harmless: they write the same key and take the same decisions).

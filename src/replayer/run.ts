@@ -32,6 +32,8 @@ import { validateReplayerRequest } from './request.ts';
 import { triggerReplay, type ReplayRequest } from './replay.ts';
 import { isReplayId, REPLAY_STATE_TIMEOUT_MS, type ReplayStateStore } from '../admin/replay-state.ts';
 import { withTimeout } from '../redis/with-timeout.ts';
+import { IoredisReplayRequestStore, runReplayRequestPoll } from './replay-request.ts';
+import { abortableSleep } from '../admin/process-mode.ts';
 
 function defaultSleep(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,6 +68,31 @@ function errMsg(err: unknown): string {
 }
 
 /**
+ * Starts one replay window (ADR 0016): needs global-replay set (else no
+ * SUBSCRIBER would receive it), reads the instance replay-id from Redis
+ * (creating it if absent; must be a UUID). Returns an error message, or
+ * null when started. Shared by POST /replayer and the takeover request
+ * (ADR 0017).
+ */
+export async function requestReplay(from: string, to: string, deps: Omit<ReplayerResponseDeps, 'now'>): Promise<string | null> {
+	const globalReplay = deps.runtime.getGlobalReplay();
+	if (globalReplay === null) return 'replay: global-replay is not set, so no SUBSCRIBER is subscribed to the replay topic. Set it first (same request or before).';
+	let replayId: string;
+	try {
+		replayId = await withTimeout(deps.replayStore.ensureReplayId(), deps.timeoutMs ?? REPLAY_STATE_TIMEOUT_MS);
+	} catch (err) {
+		return `replay: could not read the replay-id from Redis: ${errMsg(err)}`;
+	}
+	if (!isReplayId(replayId)) {
+		deps.log.error(`REPLAYER: replay-id '${replayId}' in Redis is not a UUID, replay not requested`);
+		return `replay: the replay-id in Redis ('${replayId}') is not a UUID, which the Global Replay service rejects. Delete the key wis2gc:replay-id to get a new one.`;
+	}
+	deps.log.log(`REPLAYER: replay ${from}/${to} requested, global-replay ${globalReplay}, replay-id ${replayId}`);
+	deps.startReplay(from, to, replayId);
+	return null;
+}
+
+/**
  * POST /replayer body -> response (ADR 0016). `global-replay` is written
  * to the instance's Redis first (every SUBSCRIBER of the instance picks
  * it up within ~1 s); a failed write is an error and changes nothing.
@@ -89,26 +116,9 @@ export async function buildReplayerResponse(body: unknown, deps: ReplayerRespons
 	}
 
 	if (patch.replayRange !== undefined) {
-		const globalReplay = deps.runtime.getGlobalReplay();
-		if (globalReplay === null) {
-			errors.push('replay: global-replay is not set, so no SUBSCRIBER is subscribed to the replay topic. Set it first (same request or before).');
-		} else {
-			let replayId: string | null = null;
-			try {
-				replayId = await withTimeout(deps.replayStore.ensureReplayId(), t);
-			} catch (err) {
-				errors.push(`replay: could not read the replay-id from Redis: ${errMsg(err)}`);
-			}
-			if (replayId !== null && !isReplayId(replayId)) {
-				errors.push(`replay: the replay-id in Redis ('${replayId}') is not a UUID, which the Global Replay service rejects. Delete the key wis2gc:replay-id to get a new one.`);
-				deps.log.error(`REPLAYER: replay-id '${replayId}' in Redis is not a UUID, replay not requested`);
-			} else if (replayId !== null) {
-				const { from, to } = patch.replayRange;
-				changes.replay = { value: patch.replayRange, changed: true };
-				deps.log.log(`REPLAYER: replay ${from}/${to} requested, global-replay ${globalReplay}, replay-id ${replayId}`);
-				deps.startReplay(from, to, replayId);
-			}
-		}
+		const error = await requestReplay(patch.replayRange.from, patch.replayRange.to, deps);
+		if (error) errors.push(error);
+		else changes.replay = { value: patch.replayRange, changed: true };
 	}
 
 	const hasChanges = Object.keys(changes).length > 0;
@@ -147,6 +157,43 @@ export async function runReplayer(
 
 	router.get('/replayer/primary', () => new Response(null, { status: state.primary ? 200 : 404 }));
 
+	const replayDeps: Omit<ReplayerResponseDeps, 'now'> = {
+		runtime: runtimeStore,
+		replayStore,
+		log,
+		// Fired off, not awaited: REPLAY_RATE_LIMIT_MS (10s) between each
+		// discovered topic's request means a wide replay window can take
+		// a while -- same "accept, then work in the background" shape as
+		// reporter/run.ts's /caddy handler.
+		startReplay: (from, to, replayId) =>
+			void triggerReplay(
+				{
+					readElectionHash: () => electionStore.readElectionHash(),
+					// validate.ts's cross-check guarantees `replayer:` is present
+					// whenever REPLAYER is an active role -- see config/validate.ts.
+					globalReplayUrl: config.replayer!['global-replay-url'],
+					uuid: replayId,
+					postReplayRequest,
+					sleep: defaultSleep,
+				},
+				from,
+				to,
+			).catch((err) => log.error(`REPLAYER: replay trigger failed: ${err instanceof Error ? err.message : String(err)}`)),
+	};
+
+	// ADR 0017: replay requests written by the backup ARBITER on takeover.
+	const requestPoll = runReplayRequestPoll(
+		{
+			store: new IoredisReplayRequestStore(commandConn),
+			isPrimary: () => state.primary,
+			now: Date.now,
+			log,
+			start: (from, to) => requestReplay(from, to, replayDeps),
+		},
+		signal,
+		(ms) => abortableSleep(ms, signal),
+	);
+
 	router.post('/replayer', async (req) => {
 		if (!state.primary) return new Response(null, { status: 403 });
 
@@ -157,35 +204,12 @@ export async function runReplayer(
 			return jsonResponse(400, { changes: {}, errors: ['Body must be valid JSON.'] });
 		}
 
-		const result = await buildReplayerResponse(rawBody, {
-			runtime: runtimeStore,
-			replayStore,
-			now: Date.now(),
-			log,
-			// Fired off, not awaited: REPLAY_RATE_LIMIT_MS (10s) between each
-			// discovered topic's request means a wide replay window can take
-			// a while -- same "accept, then work in the background" shape as
-			// reporter/run.ts's /caddy handler.
-			startReplay: (from, to, replayId) =>
-				void triggerReplay(
-					{
-						readElectionHash: () => electionStore.readElectionHash(),
-						// validate.ts's cross-check guarantees `replayer:` is present
-						// whenever REPLAYER is an active role -- see config/validate.ts.
-						globalReplayUrl: config.replayer!['global-replay-url'],
-						uuid: replayId,
-						postReplayRequest,
-						sleep: defaultSleep,
-					},
-					from,
-					to,
-				).catch((err) => log.error(`REPLAYER: replay trigger failed: ${err instanceof Error ? err.message : String(err)}`)),
-		});
+		const result = await buildReplayerResponse(rawBody, { ...replayDeps, now: Date.now() });
 		return jsonResponse(result.status, result.body);
 	});
 
 	log.log('REPLAYER: election loop starting');
-	await electionLoop;
+	await Promise.all([electionLoop, requestPoll]);
 	log.log('REPLAYER: shutdown signalled, closing connections');
 
 	await commandConn.quit();
