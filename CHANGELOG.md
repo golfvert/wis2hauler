@@ -4,7 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions are `YYYY.M.X`
 
 Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, so they are terse. Decisions behind them are in `docs/decisions/`. From now on, add an entry with each change.
 
-## [Unreleased]
+## [2026.12.2] - 2026-12-07
 
 ### Added
 - **Takeover replay for ARBITER** (ADR 0017): new optional key `arbiter.takeover-replay` (seconds, **no default**: absent = no replay). When the backup takes over, it asks the Global Replay service for the gap, from the first unhealthy observation − `heartbeat-ttl` − this margin, up to now. The backup ARBITER writes the request to its own Redis (`wis2gc:replay-request`, expires after 15 min); the instance's REPLAYER primary takes it 5 s later (so SUBSCRIBERs are subscribed to the replay topics) and sends it like `POST /replayer`. Needs a REPLAYER and `global-replay` on the backup instance; skipped with a warning when `global-replay` is unset. No replay on failback.
