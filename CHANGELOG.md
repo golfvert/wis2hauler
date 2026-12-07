@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions are `YYYY.M.X`
 
 Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, so they are terse. Decisions behind them are in `docs/decisions/`. From now on, add an entry with each change.
 
+## [Unreleased]
+
+### Docs
+- Example compose files and `docs/deployment.md` use `ghcr.io/golfvert/wis2hauler:2026.12.1`.
+
 ## [2026.12.1] - 2026-12-07
 
 ### Added
