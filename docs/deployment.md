@@ -212,6 +212,37 @@ A Redis Cluster needs at least 3 master nodes (plus replicas, if you want automa
 
 ---
 
+## Master/backup on two hosts (ARBITER)
+
+For redundancy without a shared Redis: two complete instances, one per host, each with its own Redis and its own replicas, plus one replica carrying `ARBITER` on each side (ADR 0014). Config: [`configuration-and-roles.md`](configuration-and-roles.md#arbiter).
+
+```
+host A (master)                               host B (backup)
+  Redis A  <──── GET wis2gc:arbiter:heartbeat ──── ARBITER (status: backup, peer.redis: Redis A)
+  ARBITER (status: master)                         Redis B
+  SUBSCRIBER / DOWNLOADER / ... (process-mode run)  SUBSCRIBER / DOWNLOADER / ... (process-mode halt, until takeover)
+```
+
+What happens:
+
+| Situation | Result |
+|---|---|
+| Both up | Master runs. Backup stays `halt`: no GB1/GB2 subscription, no downloads. CLEANER/REPORTER keep running on both. |
+| Master host, master Redis or master ARBITER down for `failover-after` (default 30 s) | Backup switches its instance to `run`. Takeover time ≈ `heartbeat-ttl` (key expiry, when only the ARBITER died) + `failover-after` + SUBSCRIBER re-subscribe. |
+| Master put in `halt` on purpose (maintenance) for `failover-after` | Backup takes over. |
+| Master back and healthy for `failback-after` (default 60 s) | Backup switches back to `halt`. |
+| Link between the hosts down, both alive | **Split brain:** the backup takes over while the master keeps running. Both download and publish; duplicates are accepted. Ends when the link returns. |
+
+Requirements and limits:
+- **Redis A must be reachable from host B** (the backup's `peer.redis`). Redis has **no authentication** here: anything that can reach Redis A's port has full access to it. **Firewall Redis A's port to host B only** (and to host A's own replicas).
+- Nothing reaches host A from host B except that `GET`; host B is never reached from host A.
+- Each instance has its own dedup state: after a takeover the backup re-downloads whatever the global brokers deliver.
+- `download-url`s published by the master point at host A: they become unreachable while host A is down. Accepted (ADR 0014).
+- A manual `POST /set {"process-mode": ...}` on the backup is overridden at the ARBITER's next takeover or give-back.
+- Check which side is active with `GET /get?key=process-mode` on any replica of each instance, and in the `Arbiter Process` log (`hauler-arbiterprocess-*.info.log`).
+
+---
+
 ## Local MQTT broker(s) and publish-only outcomes
 
 `global.local-broker` (up to two entries, wired to `PUB1`/`PUB2`) is where `SUBSCRIBER` republishes messages it decided not to download (a Global-Cache `no-cache` flag, an override match) and where `DOWNLOADER` republishes completion notifications once a file has been downloaded and verified. Both roles, when active on the same replica, share the same PUB1/PUB2 connections rather than opening their own — the process's orchestrator (`main.ts`) owns opening and closing them once, for the whole process.

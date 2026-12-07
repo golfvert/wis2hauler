@@ -23,6 +23,7 @@ import { runCleaner } from './cleaner/run.ts';
 import { runReporter } from './reporter/run.ts';
 import { runReplayer } from './replayer/run.ts';
 import { runHeartbeat } from './election/run.ts';
+import { runArbiter } from './arbiter/run.ts';
 import { connectMqtt, connectMqttBestEffort } from './mqtt/client.ts';
 import type { MqttLike } from './mqtt/types.ts';
 import { createHttpServer, type HttpRouter } from './http/router.ts';
@@ -91,6 +92,9 @@ export interface RoleRunners {
 	reporter: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string, router: HttpRouter, logSink?: LogSink, gate?: LevelGate) => Promise<void>;
 	replayer: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string, router: HttpRouter, runtimeStore: RuntimeConfigStore) => Promise<void>;
 	heartbeat: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string) => Promise<void>;
+	// ARBITER (ADR 0014): writes the instance's mode through the same
+	// process-mode store /set uses, and mirrors it into runtimeStore.
+	arbiter: (config: Config, log: typeof console, signal: AbortSignal, runtimeStore: RuntimeConfigStore, processModeStore: ProcessModeStore) => Promise<void>;
 	// The orchestrator's own MQTT connection primitives (../mqtt/
 	// client.ts) -- REQUIRED (not optional-with-a-real-default) so a
 	// test can't forget to fake one and accidentally dial a real
@@ -113,6 +117,7 @@ export const defaultRunners: RoleRunners = {
 	reporter: runReporter,
 	replayer: runReplayer,
 	heartbeat: runHeartbeat,
+	arbiter: runArbiter,
 	connectMqtt,
 	connectMqttBestEffort,
 	processModeStore: (config) => new IoredisProcessModeStore(createRedisConnection(config.global.redis)),
@@ -214,6 +219,7 @@ export async function main(
 	const cleanerLog = procLog('Cleaner Process', 'CLEANER');
 	const reporterLog = procLog('Reporter Process', 'REPORTER');
 	const replayerLog = procLog('Replayer Process', 'REPLAYER');
+	const arbiterLog = procLog('Arbiter Process', 'ARBITER');
 	const heartbeatLog = procLog('Heartbeat Process');
 	const adminLog = procLog('Admin Process');
 
@@ -422,6 +428,20 @@ export async function main(
 					replayerLog.log('REPLAYER role stopped.');
 				} catch (err) {
 					replayerLog.error(`REPLAYER role failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+					throw err;
+				}
+			})(),
+		);
+	}
+	if (roles.includes('ARBITER')) {
+		rolePromises.push(
+			(async () => {
+				arbiterLog.log('ARBITER role starting.');
+				try {
+					await runners.arbiter(config, arbiterLog, signal, runtimeStore, processModeStore);
+					arbiterLog.log('ARBITER role stopped.');
+				} catch (err) {
+					arbiterLog.error(`ARBITER role failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
 					throw err;
 				}
 			})(),

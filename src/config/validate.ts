@@ -23,6 +23,9 @@ import {
 	KNOWN_S3ACCESS,
 	KNOWN_CLEANER,
 	KNOWN_REPLAYER,
+	KNOWN_ARBITER,
+	KNOWN_ARBITER_PEER,
+	ARBITER_DEFAULTS,
 	KNOWN_REPORTER,
 	KNOWN_SECTIONS,
 	type Role,
@@ -136,6 +139,7 @@ export function validateConfig(input: unknown): ValidationResult {
 			if (roles.includes('SUBSCRIBER') && !isObject(cfg.subscriber)) errors.push('global.roles includes SUBSCRIBER but subscriber: section is missing');
 			if (roles.includes('DOWNLOADER') && !isObject(cfg.downloader)) errors.push('global.roles includes DOWNLOADER but downloader: section is missing');
 			if (roles.includes('REPLAYER') && !isObject(cfg.replayer)) errors.push('global.roles includes REPLAYER but replayer: section is missing');
+			if (roles.includes('ARBITER') && !isObject(cfg.arbiter)) errors.push('global.roles includes ARBITER but arbiter: section is missing');
 		}
 
 		if (roles.some((r) => (['SUBSCRIBER', 'DOWNLOADER', 'CLEANER'] as Role[]).includes(r)) && !isString(g.queue)) {
@@ -291,6 +295,31 @@ export function validateConfig(input: unknown): ValidationResult {
 		infos.push(`reporter.keep-ip-address: ${cfg.reporter['keep-ip-address']}`);
 	}
 
+	// ─── arbiter (ADR 0014) ─────────────────────────────────────────────────
+
+	if (isObject(cfg.arbiter)) {
+		const a = cfg.arbiter;
+		if (!roles.includes('ARBITER')) warnings.push('arbiter: section is present but ARBITER is not in global.roles — ignored');
+		const num = (k: keyof typeof ARBITER_DEFAULTS): number => (isNumber(a[k]) ? (a[k] as number) : ARBITER_DEFAULTS[k]);
+		if (num('heartbeat-ttl') <= num('heartbeat-interval')) {
+			errors.push(`arbiter.heartbeat-ttl (${num('heartbeat-ttl')}s) must be greater than arbiter.heartbeat-interval (${num('heartbeat-interval')}s), or the heartbeat expires between writes`);
+		}
+		const peer = isObject(a.peer) ? a.peer : undefined;
+		if (a.status === 'backup' && !(peer && isObject(peer.redis))) errors.push('arbiter.peer.redis: required when arbiter.status is backup (the master\'s Redis)');
+		if (a.status === 'master' && peer) errors.push('arbiter.peer: not allowed when arbiter.status is master (only the backup reads its peer)');
+		if (peer && isObject(peer.redis)) {
+			const r = peer.redis;
+			checkUnknown(r, KNOWN_REDIS, 'arbiter.peer.redis', warnings);
+			if (r.mode === 'single' && isArray(r.nodes) && (r.nodes as unknown[]).length !== 1) {
+				errors.push(`arbiter.peer.redis.nodes: mode is 'single' but ${(r.nodes as unknown[]).length} node(s) were given — single mode takes exactly one "host:port"`);
+			}
+		}
+		if (peer) checkUnknown(peer, KNOWN_ARBITER_PEER, 'arbiter.peer', warnings);
+		if (isString(a.status)) {
+			infos.push(`arbiter: status=${a.status}, heartbeat ${num('heartbeat-interval')}s/ttl ${num('heartbeat-ttl')}s, failover after ${num('failover-after')}s, failback after ${num('failback-after')}s`);
+		}
+	}
+
 	// ─── cross-checks ─────────────────────────────────────────────────────
 
 	if (isObject(cfg.subscriber) && isObject(cfg.subscriber.mqtt)) {
@@ -310,6 +339,7 @@ export function validateConfig(input: unknown): ValidationResult {
 	checkUnknown(cfg.cleaner, KNOWN_CLEANER, 'cleaner', warnings);
 	checkUnknown(cfg.replayer, KNOWN_REPLAYER, 'replayer', warnings);
 	checkUnknown(cfg.reporter, KNOWN_REPORTER, 'reporter', warnings);
+	checkUnknown(cfg.arbiter, KNOWN_ARBITER, 'arbiter', warnings);
 	for (const k of Object.keys(cfg)) {
 		if (!(KNOWN_SECTIONS as readonly string[]).includes(k)) warnings.push(`${k}: unknown top-level section — not used by the flow`);
 	}

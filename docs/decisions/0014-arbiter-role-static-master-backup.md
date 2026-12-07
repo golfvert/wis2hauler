@@ -42,10 +42,10 @@ Config sketch (`ARBITER` listed in `global.roles`):
 ```yaml
 arbiter:
   status: master            # master | backup (static, required)
-  heartbeat-interval: 2s    # write own key / poll peer key
-  heartbeat-ttl: 10s        # expiry of own key
-  failover-after: 30s       # backup: master missing/halted this long -> run
-  failback-after: 60s       # backup: master healthy this long -> halt
+  heartbeat-interval: 2     # seconds: write own key / poll peer key
+  heartbeat-ttl: 10         # seconds: expiry of own key, must be > interval
+  failover-after: 30        # seconds: backup, master missing/halted this long -> run
+  failback-after: 60        # seconds: backup, master healthy this long -> halt
   peer:                     # required when status: backup, rejected when master
     redis:                  # exactly the same shape as global.redis
       mode: single
@@ -84,4 +84,12 @@ Step 1 (process-mode), implemented 2026-12-06:
 
 - SUBSCRIBER unsubscribe on halt: unit-tested (`subscription-gate.test.ts`). mqtt.js 5.15.2 removes unsubscribed topics from `_resubscribeTopics` (`node_modules/mqtt/build/lib/client.js`), so a reconnect while halted should not resubscribe — read in code only. NOT run: against a real broker (no Mosquitto image available offline); `runSubscriber` starting halted (needs real Redis/MQTT).
 
-Step 2 (ARBITER): not implemented.
+Step 2 (ARBITER), implemented 2026-12-07 (`src/arbiter/`), as decided above, plus these implementation choices:
+- Durations are plain numbers in seconds (like every other duration in the config), not `2s` strings.
+- Healthy = key present, `status: master`, `mode: run`. A heartbeat with `status: backup` (peer.redis pointing at the wrong instance) never counts as healthy.
+- A fresh backup (no `process-mode` key yet) seeds `halt` at start; an existing key is kept, so a backup restarted while it had taken over keeps running.
+- The peer connection disables ioredis's offline queue, so a down master's Redis fails at once instead of queueing GETs.
+- No election between ARBITERs of one instance: two would write the same key and take the same decisions, so it is harmless.
+- `bun run typecheck` clean; `bun test`: 652 pass, 0 fail (22 new: `src/arbiter/__tests__/decide.test.ts`, `run.test.ts`, arbiter config validation).
+- Real Valkey 9.0.6, two throwaway containers as Redis A (master) and Redis B (backup), real `runArbiter` + process-mode sync, timers 1/3/4/5 s: backup seeded `halt` at start; master ARBITER stopped → key expired, backup `run` 4 s later; master ARBITER restarted → backup `halt` after 5 s of health; Redis A container stopped → backup saw "unreachable" at once and took over 4 s later.
+- NOT run: on two separate hosts (both containers were local); with Redis Cluster as master or peer; with live SUBSCRIBER/DOWNLOADER traffic during a takeover; a real network partition (split brain).

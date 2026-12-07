@@ -340,6 +340,30 @@ export const ReplayerSection = Type.Object(
 );
 export type ReplayerSection = Static<typeof ReplayerSection>;
 
+// ARBITER (ADR 0014): static master/backup across two instances, each
+// with its own Redis. All durations in seconds, like the rest of this
+// file. Cross-checks (peer required for backup, rejected for master,
+// ttl > interval) live in validate.ts.
+export const ArbiterSection = Type.Object(
+	{
+		status: Type.Union([Type.Literal('master'), Type.Literal('backup')]),
+		'heartbeat-interval': Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+		'heartbeat-ttl': Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+		'failover-after': Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+		'failback-after': Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+		peer: Type.Optional(Type.Object({ redis: RedisConfig }, { additionalProperties: true })),
+	},
+	{ additionalProperties: true },
+);
+export type ArbiterSection = Static<typeof ArbiterSection>;
+
+export const ARBITER_DEFAULTS = {
+	'heartbeat-interval': 2,
+	'heartbeat-ttl': 10,
+	'failover-after': 30,
+	'failback-after': 60,
+} as const;
+
 export const ReporterSection = Type.Object(
 	{
 		'keep-ip-address': Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
@@ -358,12 +382,13 @@ export const Config = Type.Object(
 		cleaner: Type.Optional(CleanerSection),
 		replayer: Type.Optional(ReplayerSection),
 		reporter: Type.Optional(ReporterSection),
+		arbiter: Type.Optional(ArbiterSection),
 	},
 	{ additionalProperties: true }, // unknown top-level sections are a WARNING, not an error — see validate.ts
 );
 export type Config = Static<typeof Config>;
 
-export const VALID_ROLES = ['SUBSCRIBER', 'DOWNLOADER', 'CLEANER', 'REPORTER', 'REPLAYER'] as const;
+export const VALID_ROLES = ['SUBSCRIBER', 'DOWNLOADER', 'CLEANER', 'REPORTER', 'REPLAYER', 'ARBITER'] as const;
 export type Role = (typeof VALID_ROLES)[number];
 
 // Known-key allowlists, used by validate.ts to emit "present in config
@@ -383,4 +408,6 @@ export const KNOWN_S3ACCESS = ['url', 'accesskey', 'secretkey', 'bucket', 'regio
 export const KNOWN_CLEANER = ['keep-in-cache', 'redis-gc-threshold-seconds'] as const;
 export const KNOWN_REPLAYER = ['global-replay-url'] as const;
 export const KNOWN_REPORTER = ['keep-ip-address'] as const;
-export const KNOWN_SECTIONS = ['global', 'subscriber', 'downloader', 'cleaner', 'replayer', 'reporter'] as const;
+export const KNOWN_ARBITER = ['status', 'heartbeat-interval', 'heartbeat-ttl', 'failover-after', 'failback-after', 'peer'] as const;
+export const KNOWN_ARBITER_PEER = ['redis'] as const;
+export const KNOWN_SECTIONS = ['global', 'subscriber', 'downloader', 'cleaner', 'replayer', 'reporter', 'arbiter'] as const;

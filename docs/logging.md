@@ -73,7 +73,7 @@ curl -s -X POST http://localhost:8080/set -d '{"log-level-role":{"role":"SUBSCRI
 wget -qO- --header='Content-Type: application/json' --post-data='{"log-level-role":{"role":"DOWNLOADER","value":"debug"}}' http://localhost:8080/set
 ```
 
-`value: null` clears the override. Valid roles are `SUBSCRIBER, DOWNLOADER, CLEANER, REPORTER, REPLAYER`; overriding REPORTER or REPLAYER is accepted but has no effect (their loggers are written at `info`, which no level filters out). Overrides are per process and are lost at restart.
+`value: null` clears the override. Valid roles are `SUBSCRIBER, DOWNLOADER, CLEANER, REPORTER, REPLAYER, ARBITER`; overriding REPORTER, REPLAYER or ARBITER is accepted but has no effect (their loggers are written at `info`, which no level filters out). Overrides are per process and are lost at restart.
 
 Every successful change is itself logged (`Change ?`, see §5.1).
 
@@ -305,6 +305,7 @@ Every operational message (start/stop, failures, connectivity) goes through one 
 | `Replayer Process` | `hauler-replayerprocess-*.info.log` | info | REPLAYER start/stop/failure, replay trigger failures, election poll failures | `severity`, `message` |
 | `Heartbeat Process` | `hauler-heartbeatprocess-*.info.log` | info | Heartbeat start/stop/failure, heartbeat write failures | `severity`, `message` |
 | `Admin Process` | `hauler-adminprocess-*.info.log` | info | `ADMIN:` warnings (e.g. a failed credentials operation) | `severity`, `message` |
+| `Arbiter Process` | `hauler-arbiterprocess-*.info.log` | info | ARBITER start/stop/failure; peer observations (master healthy / heartbeat missing / Redis unreachable / halted), logged on change only; takeovers and give-backs; own heartbeat write failures (once per outage) | `severity`, `message` |
 | `Process Mode` | `hauler-processmode-*.info.log` | info | Instance `process-mode` changes picked up from Redis, Redis read failures and recovery (ADR 0014) | `severity`, `message` |
 
 - A message with a trailing structured payload carries those fields at top level, so per-message failures group by `data_id` with the rest of the trace.
@@ -326,6 +327,7 @@ Cumulative: each column includes everything to its left. "*(role)*" restricts a 
 | CLEANER | `cleanerprocess` | – | `processerrors`, `cleanredis` |
 | REPORTER | `reporter`, `reporterprocess` | – | – |
 | REPLAYER | `replayerprocess` | – | – |
+| ARBITER | `arbiterprocess` | – | – |
 
 (File names abbreviated: `received` = `hauler-received-<date-hour>.debug.log`, `redis.warn` = `hauler-redis-<date-hour>.warn.log`, and so on.)
 
@@ -338,6 +340,7 @@ Process messages are described in §5.6 (logger, file, fields). Representative `
 - **Main Process**: `config: <info>` (info) · `config warning: <w>` (warn) · `wis2hauler starting: worker=<w> roles=<r>` · `wis2hauler: HTTP admin server listening on port <p> (worker=<w>)` · `orchestrator: connecting to PUB<n>/GB<n> (<broker>)` · `local-broker PUB<n> (<broker>) unreachable, continuing without it …` (error)
 - **Downloader Process**: `DOWNLOADER role starting.` / `stopped.` / `role failed: <stack>` (error) · `DOWNLOADER: aria2 connected` · `DOWNLOADER: aria2 disconnected` (warn) · `DOWNLOADER: aria2: <websocket error | …>` (warn) · `downloader: poll failed: …` (error) · `downloader: failed processing work-queue entry <id> (<href>, data_id <d>): …` (error, with `data_id`) · `downloader: retry decision failed for <downloader_id> …` (error, with `data_id`) · `DOWNLOADER: post-download processing failed: …` (error) · `DOWNLOADER: could not create work-queue consumer group …` (error)
 - **Subscriber Process**: `SUBSCRIBER: GB<n> unsubscribed from <k> subscribe pattern(s) (process-mode halt)` / `subscribed to … (process-mode run)` · `SUBSCRIBER: GB<n> not subscribed (process-mode halt)` (start while halted) · `SUBSCRIBER: GB<n> subscribe|unsubscribe failed, retrying: <msg>` (error) · `[GB<n>] malformed WNM on <topic>: <msg>` (error, with `data_id` when parseable) · `[GB<n>] ingest error on <topic>: <msg>` (error) · `consumer: malformed WNM on stream entry <id> (<topic>)` (error) · `consumer: local-broker publish failed (publish-only outcome …)` (error, with `data_id`) · `consumer: raw-stream trim failed` / `oldest-id check failed` / `XREAD failed` / `failed processing <entry>` (error)
+- **Arbiter Process**: `ARBITER: starting as <master|backup>[, peer <nodes>]` · `ARBITER: master healthy (heartbeat present, mode run)` · `ARBITER: master heartbeat missing …` / `master Redis unreachable: <msg>` / `master heartbeat says mode halt` / `peer heartbeat is not from a master …` (warn, on change) · `ARBITER: process-mode -> run (taking over: <reason> for <n>s)` · `ARBITER: process-mode -> halt (giving back: master healthy for <n>s)` · `ARBITER: process-mode -> halt (backup start, no process-mode set yet)` · `ARBITER: own heartbeat write failed: …` (error, once per outage)
 - **Process Mode**: `process-mode: now '<run|halt>' (instance-wide, from Redis)` · `process-mode: read failed, keeping '<mode>': <msg>` (error, once per outage) · `process-mode: Redis read recovered`
 - **Cleaner / Reporter / Replayer / Heartbeat Process**: `<ROLE>: … loops starting`, `shutdown signalled, closing connections`, `… failed: <msg>` (error), `election poll failed: …` (warn)
 

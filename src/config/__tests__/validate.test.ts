@@ -331,3 +331,38 @@ describe('validateConfig — subscriber.mqtt.qos', () => {
 		});
 	}
 });
+
+describe('validateConfig — arbiter (ADR 0014)', () => {
+	const withArbiter = (arbiter: unknown, roles = 'SUBSCRIBER,DOWNLOADER,CLEANER,REPORTER,REPLAYER,ARBITER') => {
+		const cfg = parseYaml(validYaml) as Record<string, any>;
+		cfg.global.roles = roles;
+		if (arbiter !== undefined) cfg.arbiter = arbiter;
+		return validateConfig(cfg);
+	};
+	const peer = { redis: { mode: 'single', nodes: ['hauler-a:6379'] } };
+
+	test('master without peer, backup with peer: valid', () => {
+		expect(withArbiter({ status: 'master' }).errors).toEqual([]);
+		const r = withArbiter({ status: 'backup', peer });
+		expect(r.errors).toEqual([]);
+		expect(r.infos).toContain('arbiter: status=backup, heartbeat 2s/ttl 10s, failover after 30s, failback after 60s');
+	});
+
+	test('ARBITER role without section, bad status, backup without peer, master with peer', () => {
+		expect(withArbiter(undefined).errors).toContain('global.roles includes ARBITER but arbiter: section is missing');
+		expect(withArbiter({ status: 'primary' }).valid).toBe(false);
+		expect(withArbiter({ status: 'backup' }).errors).toContain("arbiter.peer.redis: required when arbiter.status is backup (the master's Redis)");
+		expect(withArbiter({ status: 'master', peer }).errors).toContain('arbiter.peer: not allowed when arbiter.status is master (only the backup reads its peer)');
+	});
+
+	test('heartbeat-ttl must exceed heartbeat-interval', () => {
+		expect(withArbiter({ status: 'master', 'heartbeat-interval': 5, 'heartbeat-ttl': 5 }).errors).toContain(
+			'arbiter.heartbeat-ttl (5s) must be greater than arbiter.heartbeat-interval (5s), or the heartbeat expires between writes',
+		);
+	});
+
+	test('single-mode peer with two nodes is rejected; section without the role warns', () => {
+		expect(withArbiter({ status: 'backup', peer: { redis: { mode: 'single', nodes: ['a:1', 'b:2'] } } }).valid).toBe(false);
+		expect(withArbiter({ status: 'master' }, 'CLEANER').warnings).toContain('arbiter: section is present but ARBITER is not in global.roles — ignored');
+	});
+});

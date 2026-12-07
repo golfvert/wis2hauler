@@ -172,6 +172,15 @@ Every Redis key-name builder shared across roles (`downloaderHashKey`, `download
 
 ---
 
+## `src/arbiter/` — the ARBITER role (ADR 0014)
+
+Static master/backup across two instances, each with its own Redis.
+
+- **`decide.ts`** — pure: classifies the master's heartbeat (`observePeer`: healthy / missing / unreachable / halted / not-master / malformed) and decides the backup's takeover/give-back from continuous-unhealthy / continuous-healthy timers (`decideBackup`).
+- **`run.ts`** — the loop: every `heartbeat-interval`, `SET wis2gc:arbiter:heartbeat … PX ttl` in the own Redis; on the backup, `GET` it from the master's Redis (connection with the offline queue disabled, so a down master fails fast) and set the instance's `process-mode` through `admin/process-mode.ts`. Seeds a fresh backup to `halt`.
+
+---
+
 ## `src/subscriber/` — the SUBSCRIBER role
 
 Ingests WIS2 notifications from GB1/GB2, dedups and filters them, and queues matching ones for download.

@@ -102,6 +102,7 @@ function fakeRunners() {
 		connectMqtt: async () => fakeMqttLike(),
 		connectMqttBestEffort: async () => fakeMqttLike(),
 		processModeStore: () => fakeProcessModeStore(),
+		arbiter: async () => {},
 	};
 	return { runners, subscriberCalls, downloaderCalls, cleanerCalls, reporterCalls, replayerCalls, heartbeatCalls };
 }
@@ -204,6 +205,7 @@ describe('main', () => {
 			connectMqtt: async () => fakeMqttLike(),
 			connectMqttBestEffort: async () => fakeMqttLike(),
 		processModeStore: () => fakeProcessModeStore(),
+		arbiter: async () => {},
 		};
 
 		const donePromise = main([validConfig], log, runners, undefined, sink);
@@ -241,6 +243,7 @@ describe('main', () => {
 			connectMqtt: async () => fakeMqttLike(),
 			connectMqttBestEffort: async () => fakeMqttLike(),
 		processModeStore: () => fakeProcessModeStore(),
+		arbiter: async () => {},
 		};
 		const code = await main([validConfig], log, runners, undefined, sink);
 		expect(code).toBe(1);
@@ -274,6 +277,7 @@ describe('main', () => {
 			connectMqtt: async () => fakeMqttLike(),
 			connectMqttBestEffort: async () => fakeMqttLike(),
 		processModeStore: () => fakeProcessModeStore(),
+		arbiter: async () => {},
 		};
 
 		const donePromise = main([cleanerOnlyConfig], log, runners, undefined, sink);

@@ -62,7 +62,18 @@ export const RAW_STREAM_MAXLEN = 500_000;
 
 export type RedisConnection = Redis | Cluster;
 
-export function createRedisConnection(config: RedisConfig): RedisConnection {
+export interface RedisConnectionOptions {
+	/**
+	 * false: a command sent while disconnected fails at once instead of
+	 * waiting in ioredis's offline queue. Used for the ARBITER's peer
+	 * connection (ADR 0014), where a down peer is the normal case to
+	 * detect, and a queue of unanswered GETs would only grow.
+	 */
+	enableOfflineQueue?: boolean;
+}
+
+export function createRedisConnection(config: RedisConfig, options: RedisConnectionOptions = {}): RedisConnection {
+	const offline = options.enableOfflineQueue === undefined ? {} : { enableOfflineQueue: options.enableOfflineQueue };
 	const nodes = config.nodes.map((n) => {
 		const idx = n.lastIndexOf(':');
 		return { host: n.slice(0, idx), port: Number(n.slice(idx + 1)) };
@@ -70,7 +81,8 @@ export function createRedisConnection(config: RedisConfig): RedisConnection {
 
 	if (config.mode === 'cluster') {
 		return new Cluster(nodes, {
-			redisOptions: config.password ? { password: config.password } : {},
+			...offline,
+			redisOptions: { ...(config.password ? { password: config.password } : {}), ...offline },
 		});
 	}
 
@@ -79,7 +91,7 @@ export function createRedisConnection(config: RedisConfig): RedisConnection {
 	// entry defensively rather than throwing if that's ever bypassed.
 	const [node] = nodes;
 	if (!node) throw new Error('global.redis.nodes: at least one "host:port" entry is required');
-	return new Redis({ host: node.host, port: node.port, password: config.password });
+	return new Redis({ host: node.host, port: node.port, password: config.password, ...offline });
 }
 
 // Small helper for the pipelined HSET+EXPIRE writes below

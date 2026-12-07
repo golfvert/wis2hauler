@@ -17,7 +17,7 @@ Last, it can be deployed on bare metal linux hosts (same for redis/valkey and ar
 
 ## Roles
 
-A single running instance ("replica" or "worker") performs whichever of these five roles are listed in its config file's `global.roles`. Most single-node deployments run all five; a distributed deployment can split them across several replicas that all share the same Redis backing store.
+A single running instance ("replica" or "worker") performs whichever of these roles are listed in its config file's `global.roles`. Most single-node deployments run the first five; a distributed deployment can split them across several replicas that all share the same Redis backing store.
 
 | Role | What it does |
 |---|---|
@@ -26,6 +26,7 @@ A single running instance ("replica" or "worker") performs whichever of these fi
 | `CLEANER` | Deletes locally cached files once their retention period (`cleaner.keep-in-cache`) has elapsed. |
 | `REPORTER` | Exposes Prometheus metrics (downloads, errors, active IPs, latency) over HTTP, and logs one outcome line per accepted notification (`cached`, `late`, `failed`, `missed`) to `hauler-reporter-*.info.log`. |
 | `REPLAYER` | On request, fetches historical WIS2 notifications from a remote WIS2-GREP replay service and re-injects them into the pipeline. |
+| `ARBITER` | Optional. Pairs two complete deployments on two hosts, each with its own Redis, as a static master/backup: the backup stays halted while the master is healthy and takes over when it isn't. See [`docs/deployment.md`](docs/deployment.md#masterbackup-on-two-hosts-arbiter). |
 
 `CLEANER`, `REPORTER`, and `REPLAYER` are singleton-style roles: every replica carrying one of them participates in a lightweight Redis-backed leader election, but only the elected primary actually acts (schedules deletions, serves `/reporter/primary` metrics, answers replay requests). `SUBSCRIBER` and `DOWNLOADER` are scale-out roles instead — every replica carrying them works concurrently, coordinated through Redis Streams consumer groups rather than an election. Every replica, regardless of which roles it carries, also runs an always-on heartbeat that announces it to the others (this is what the election reads).
 
@@ -111,7 +112,7 @@ The test suite (55+ test files under `src/**/__tests__/`) exercises the pure dec
 ## Documentation
 
 - [`docs/deployment.md`](docs/deployment.md) — Docker vs. standalone binary, single-node vs. Redis Cluster, volumes, networking, reverse proxy/Traefik notes.
-- [`docs/configuration-and-roles.md`](docs/configuration-and-roles.md) — every `configuration.yml` key, the five roles and how they combine, the leader-election/heartbeat mechanism.
+- [`docs/configuration-and-roles.md`](docs/configuration-and-roles.md) — every `configuration.yml` key, the roles and how they combine, the leader-election/heartbeat mechanism.
 - [`docs/admin-api.md`](docs/admin-api.md) — the runtime HTTP admin API (`/get`, `/set`, `/replayer`, …): what each key changes, on which replicas, with examples.
 - [`docs/source-overview.md`](docs/source-overview.md) — a guided tour of every file under `src/`, organized by module, for anyone modifying the code.
 

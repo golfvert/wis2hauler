@@ -129,6 +129,11 @@ export const electionHashKey = (): string => 'wis2gc:configuration';
 // means 'run'.
 export const processModeKey = (): string => 'wis2gc:process-mode';
 
+// ARBITER heartbeat (ADR 0014): each ARBITER writes it to its OWN Redis
+// with an expiry; the backup reads the master's copy from the master's
+// Redis. JSON {status, mode, worker}. Absent = that ARBITER is down.
+export const arbiterHeartbeatKey = (): string => 'wis2gc:arbiter:heartbeat';
+
 // "Schedule" (657fefb1a3a5afae): ZADD target for a file's scheduled
 // local-disk deletion time, scored by the millis deadline.
 export const cleanerPendingKey = (): string => 'wis2gc:cleaner:pending';

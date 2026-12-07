@@ -2,7 +2,7 @@
 
 Instructions for any coding agent or human contributor working in this repo. Tool-neutral on purpose.
 
-Bun/TypeScript WIS2 downloader (SUBSCRIBER, DOWNLOADER, CLEANER, REPORTER, REPLAYER roles) backed by Redis/Valkey and aria2. See `README.md` and `docs/` for the product docs.
+Bun/TypeScript WIS2 downloader (SUBSCRIBER, DOWNLOADER, CLEANER, REPORTER, REPLAYER, ARBITER roles) backed by Redis/Valkey and aria2. See `README.md` and `docs/` for the product docs.
 
 ## Commands
 

@@ -1,6 +1,6 @@
 # Configuration file and roles
 
-This document covers every key in the YAML configuration file, the five roles and how they combine on a instance, the always-on heartbeat/leader-election mechanism underneath the singleton roles, and the runtime HTTP admin API.
+This document covers every key in the YAML configuration file, the roles and how they combine on an instance, the always-on heartbeat/leader-election mechanism underneath the singleton roles, and the runtime HTTP admin API.
 
 This app reads its config from **one YAML file passed as a CLI argument**. Redis connection details live inline under `global.redis`. The only admin interface is the HTTP admin API described at the end of this document.
 
@@ -43,7 +43,7 @@ An unrecognized top-level key, or an unrecognized key within a recognized sectio
 
 ### `global.roles` — required
 
-Comma-separated list of roles this instance performs: any combination of `SUBSCRIBER`, `DOWNLOADER`, `CLEANER`, `REPORTER`, `REPLAYER`. Each role listed requires its matching section to be present (`SUBSCRIBER` → `subscriber:`, `DOWNLOADER` → `downloader:`, `REPLAYER` → `replayer:`) — a missing section for an active role is a hard error at startup. `CLEANER` without a `cleaner:` section is only a warning (files simply never get cleaned).
+Comma-separated list of roles this instance performs: any combination of `SUBSCRIBER`, `DOWNLOADER`, `CLEANER`, `REPORTER`, `REPLAYER`, `ARBITER`. Each role listed requires its matching section to be present (`SUBSCRIBER` → `subscriber:`, `DOWNLOADER` → `downloader:`, `REPLAYER` → `replayer:`, `ARBITER` → `arbiter:`) — a missing section for an active role is a hard error at startup. `CLEANER` without a `cleaner:` section is only a warning (files simply never get cleaned).
 
 ### `global.worker` — required
 
@@ -349,6 +349,41 @@ Seconds an IP address is kept in the sliding-window distinct-IP counter behind t
 
 ---
 
+## `arbiter`
+
+Required when `ARBITER` is in `global.roles`; ignored (with a warning) otherwise. Turns two complete instances, each with its own Redis on its own host, into a static master/backup pair (ADR 0014). See [`deployment.md`](deployment.md#masterbackup-on-two-hosts-arbiter) for the setup.
+
+```yaml
+arbiter:
+  status: backup              # master | backup — required, static
+  heartbeat-interval: 2       # seconds, default 2
+  heartbeat-ttl: 10           # seconds, default 10, must be > heartbeat-interval
+  failover-after: 30          # seconds, default 30 (backup only)
+  failback-after: 60          # seconds, default 60 (backup only)
+  peer:                       # backup: required. master: not allowed.
+    redis:                    # the MASTER's Redis, same shape as global.redis
+      mode: single
+      nodes: ["hauler-a.example.org:6379"]
+```
+
+| Key | Meaning |
+|---|---|
+| `status` | `master` or `backup`. Fixed: there is no election between the two instances. |
+| `heartbeat-interval` | How often the ARBITER writes its heartbeat to its own Redis, and (backup) reads the master's. |
+| `heartbeat-ttl` | Expiry of the heartbeat key. When the master ARBITER stops, its key disappears this long after the last write. |
+| `failover-after` | Backup: the master must look unhealthy (heartbeat missing, master's Redis unreachable, or master in `halt`) **continuously** this long before the backup switches its own instance to `run`. |
+| `failback-after` | Backup: the master must look healthy (heartbeat present, mode `run`) **continuously** this long before the backup switches back to `halt`. |
+| `peer.redis` | Backup only: the master's Redis, read-only use (one `GET` per interval). `mode`, `nodes`, optional `password`, as `global.redis`. |
+
+What the ARBITER does:
+- **Both:** every `heartbeat-interval`, `SET wis2gc:arbiter:heartbeat {"status","mode","worker"} PX <heartbeat-ttl>` in **its own** Redis.
+- **Master:** nothing else. It never reads the backup and never changes its own `process-mode`.
+- **Backup:** reads the master's key from the master's Redis and sets **its own instance's** `process-mode` (instance-wide, see [`admin-api.md`](admin-api.md#31-process-mode-any-role-instance-wide)): `run` to take over, `halt` to give back. On a fresh instance (no `process-mode` set yet) it starts with `halt`; after a restart it keeps whatever mode was stored.
+
+Neither side ever writes to the other's Redis. One ARBITER per instance is enough (two on the same instance are harmless: they write the same key and take the same decisions).
+
+---
+
 ## Roles in depth
 
 ### Scale-out roles: SUBSCRIBER and DOWNLOADER
@@ -361,9 +396,13 @@ Every instance carrying `SUBSCRIBER` or `DOWNLOADER` runs concurrently and indep
 
 These three are "active-standby": every instance carrying one of them runs the same election poll and only the currently-elected primary actually does the role's work (schedules file deletions, serves `/reporter/primary`'s 200, answers `POST /replayer`). A non-primary instance's copy of the role sits idle, ready to take over the moment the current primary's heartbeat goes stale. Run more than one instance carrying the same singleton role purely for failover — running many of them doesn't increase throughput the way it does for `SUBSCRIBER`/`DOWNLOADER`.
 
+### Master/backup role: ARBITER
+
+Not active-standby inside an instance, but across two instances (two Redis): see [`arbiter`](#arbiter) above and ADR 0014. All other roles are unchanged on each instance and don't know about the other instance; the ARBITER only drives the instance's `process-mode`.
+
 ### The always-on heartbeat and leader election
 
-**Every** instance, regardless of which roles it carries, writes its own heartbeat fields into one shared Redis hash (`wis2gc:configuration`) every **2 seconds** (after an initial 3-second delay): its own worker name, a process UUID, which of the five roles it carries, whether it's running in S3-relocate mode, and — if it carries `SUBSCRIBER` — the topics it's currently subscribed to. This heartbeat has no role gating at all; it's unconditional infrastructure every process participates in.
+**Every** instance, regardless of which roles it carries, writes its own heartbeat fields into one shared Redis hash (`wis2gc:configuration`) every **2 seconds** (after an initial 3-second delay): its own worker name, a process UUID, which of the five election-relevant roles it carries (not ARBITER), whether it's running in S3-relocate mode, and — if it carries `SUBSCRIBER` — the topics it's currently subscribed to. This heartbeat has no role gating at all; it's unconditional infrastructure every process participates in.
 
 Each of `CLEANER`, `REPORTER`, and `REPLAYER` separately polls that same shared hash every **10 seconds** and decides its own primary/secondary status: among every instance whose heartbeat is fresher than **8 seconds** old and which flags that role as `true`, the one with the lexicographically lowest process UUID is primary; everyone else (for that role) is secondary. Every poll also reaps (HDELs) the fields of any worker whose heartbeat has gone stale for **60 seconds or more** — any instance finding stale fields deletes them, so this is safe to run concurrently across every instance without coordination.
 

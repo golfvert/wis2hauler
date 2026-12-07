@@ -6,21 +6,32 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 
 ## [Unreleased]
 
+### Added
+- **New role `ARBITER`: static master/backup across two hosts** (ADR 0014). Two complete instances, each with its own Redis; one `ARBITER` replica on each side, configured in a new `arbiter:` section (`status: master|backup`, `heartbeat-interval`, `heartbeat-ttl`, `failover-after`, `failback-after`, and on the backup `peer.redis` = the master's Redis).
+  - Each ARBITER writes `wis2gc:arbiter:heartbeat` (`status`, `mode`, `worker`, with an expiry) to its own Redis. The backup reads the master's copy from the master's Redis.
+  - The backup switches its own instance's `process-mode` to `run` when the master has looked unhealthy (heartbeat missing, master's Redis unreachable, or master halted) for `failover-after` (default 30 s), and back to `halt` when the master has been healthy for `failback-after` (default 60 s). A fresh backup starts halted. The master never changes its own mode.
+  - Neither side writes to the other's Redis. No Redis authentication: the master's Redis port must be firewalled to the backup host.
+  - Accepted trade-offs: split brain (both run) if the hosts lose contact; duplicates after a takeover; `download-url`s of the failed host unreachable.
+  - New process logger `Arbiter Process` (`hauler-arbiterprocess-*.info.log`). `ARBITER` is also a valid role for `log-level-role`.
+  - Setup: `docs/deployment.md` ("Master/backup on two hosts"), config: `docs/configuration-and-roles.md` (`arbiter`).
+- Process logger `Process Mode` (`hauler-processmode-*.info.log`): mode changes picked up from Redis, read failures (once per outage) and recovery.
+- `docs/admin-api.md`: full admin API reference: scope of each key (replica vs instance, restart), exact responses and errors, `curl`/`jq` examples for changing subscriptions, recipes.
+- ADRs 0014 (ARBITER, accepted, implemented), 0015 (live subscriber settings, accepted, implemented), 0016 (global replay, proposed, not implemented).
+
 ### Changed
 - **`process-mode` now works, and is instance-wide.** Before, `POST /set {"process-mode":"halt"}` was stored but nothing acted on it. It is now written to the Redis key `wis2gc:process-mode`, and every replica on that Redis picks it up within about 1 s, including after a restart (absent key = `run`). `halt` makes SUBSCRIBER unsubscribe from GB1/GB2 (the connections stay up, and `run` subscribes again) and stop reading its raw stream, and DOWNLOADER stop taking new work-queue entries. In-flight downloads finish; CLEANER, REPORTER, REPLAYER and the heartbeat keep running. A `/set` that cannot be written to Redis is rejected with an `errors` entry. Step 1 of ADR 0014.
-- `MqttLike` gains `unsubscribe()`.
-- Every replica opens one more Redis connection (process-mode poll, one `GET` per second) and reads the mode once before any role starts (bounded to 5 s).
-
 - **Runtime `subscribe`, `exclude` and `override` now take effect.** Before, `POST /set` stored them and `GET /get` showed them, but SUBSCRIBER kept using the YAML values. Now `subscribe` re-subscribes GB1/GB2 within about 1 s (only the added and removed patterns are sent), and `exclude`/`override` apply from the next message. Still per replica, and the YAML applies again at restart. ADR 0015.
-- `GET /get?key=override` now returns the rules in use (was `400 unknown key`).
 - **`subscriber.mqtt.qos` is now used for the GB1/GB2 subscriptions.** It was ignored: subscriptions were always QoS 1. Must be `0`, `1` or `2` (other values are a config error). The default is now `1` (was documented as `0`) so deployments without the key keep the QoS they had; the heartbeat advertises the same value.
-- Docs: `subscriber.mqtt.global-replay` does not add a subscription by itself; it was described wrongly.
+- `GET /get?key=override` now returns the rules in use (was `400 unknown key`).
+- Every replica opens one more Redis connection (process-mode poll, one `GET` per second) and reads the mode once before any role starts (bounded to 5 s). A replica carrying `ARBITER` opens one more to its own Redis, and on the backup one to the master's Redis.
+- Internal: `MqttLike` gains `unsubscribe()` and a `qos` argument on `subscribe()`; `createRedisConnection()` accepts `enableOfflineQueue`.
 
-### Added
-- Process logger `Process Mode` (`hauler-processmode-*.info.log`): mode changes picked up from Redis, read failures (once per outage) and recovery.
-- ADR 0014: ARBITER role, static master/backup across two disjoint instances (accepted; step 2 not implemented yet).
-- ADR 0015: apply runtime `subscribe` / `exclude` / `override` live.
-- `docs/admin-api.md`: full admin API reference: scope of each key (replica vs instance, restart), exact responses and errors, `curl`/`jq` examples for changing subscriptions, recipes.
+### Fixed (docs)
+- `subscriber.mqtt.qos` and `subscriber.mqtt.global-replay` were described as doing things the code did not do. `global-replay` still does not add a subscription by itself (see ADR 0016).
+
+### Known gaps
+- Global replay does not deliver replayed notifications: nothing subscribes to `replay/a/wis2/...`, the heartbeat advertises the YAML `subscribe` list, and `subscriber-id` is per process. ADR 0016 (proposed) covers the fix.
+- `GET /get?key=credentials` returns download passwords in clear text over the unauthenticated admin API (unchanged, now documented).
 
 ## [2026.10.3] - 2026-10-26
 

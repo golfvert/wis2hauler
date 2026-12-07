@@ -20,6 +20,7 @@ import type { ProcessMode } from '../config/runtime.ts';
 import type { RuntimeConfigStore } from './runtime-store.ts';
 import type { RedisConnection } from '../redis/ioredis-store.ts';
 import { processModeKey } from '../wis2/redis-keys.ts';
+import { withTimeout } from '../redis/with-timeout.ts';
 
 export interface ProcessModeStore {
 	/** The stored mode, or null when the key is absent or holds an unknown value. */
@@ -77,13 +78,6 @@ export interface ProcessModeSyncDeps {
 	failing?: boolean;
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const timeout = new Promise<never>((_, reject) => {
-		timer = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms);
-	});
-	return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
-}
 
 /**
  * One read of the instance key into the local store. Absent key means
