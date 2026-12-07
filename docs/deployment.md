@@ -63,7 +63,7 @@ The image expects three mount points:
 ```yaml
 services:
   wis2hauler:
-    image: ghcr.io/golfvert/wis2hauler:2026.12.1
+    image: ghcr.io/golfvert/wis2hauler:2026.12.2
     user: "1000:1000"          # or bake a different default at build time with --build-arg UID=/--build-arg GID=
     volumes:
       - ./configuration.yml:/configuration.yml:ro
@@ -216,7 +216,7 @@ A Redis Cluster needs at least 3 master nodes (plus replicas, if you want automa
 
 ## Master/backup on two hosts (ARBITER)
 
-For redundancy without a shared Redis: two complete instances, one per host, each with its own Redis and its own replicas, plus one replica carrying `ARBITER` on each side (ADR 0014). Config: [`configuration-and-roles.md`](configuration-and-roles.md#arbiter).
+For redundancy without a shared Redis: two complete instances, one per host, each with its own Redis and its own replicas, plus one replica carrying `ARBITER` on each side (ADR 0014). Config: [`configuration-and-roles.md`](configuration-and-roles.md#arbiter). Runnable example: [`examples/04-master-backup`](../examples/04-master-backup/).
 
 ```
 host A (master)                               host B (backup)
