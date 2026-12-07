@@ -7,16 +7,11 @@
 // also writes the same tag into the "version" field of the package.json
 // sitting next to that VERSION file, so the two never drift.
 //
-// Two independent version files use this same script and format:
-//   VERSION          -- the main wis2hauler binaries + Docker image
-//   Tracer/VERSION   -- the standalone wis2hauler-tracer CLI (Tracer/)
-// They are bumped separately and on their own schedule -- see
-// release.yml's header comment for why Tracer is decoupled from the
-// main app's release cadence. Default (no argument) bumps the
-// repo-root VERSION; pass a path to bump a different one:
+// VERSION is the version of the wis2hauler binaries + Docker image.
+// Default (no argument) bumps the repo-root VERSION; a path argument
+// bumps another VERSION file (and the package.json next to it):
 //
 //   bun scripts/bump-version.ts                  # main wis2hauler
-//   bun scripts/bump-version.ts Tracer/VERSION    # wis2hauler-tracer
 //
 // Tag format: YYYY.M.X
 //   YYYY = calendar year, M = calendar month (1-12, NO leading zero, so
@@ -25,9 +20,6 @@
 //   by one on every run within the same month. Rolling into a new month
 //   (or year) resets X back to 1. "Current month" is read from the
 //   machine running this script (UTC), not from the file's own history.
-//   (release.yml prefixes Tracer's tag with "tracer-" itself when it
-//   reads Tracer/VERSION -- this script always writes the bare
-//   YYYY.M.X form, the same for either file.)
 //
 // This is a MANUAL step, deliberately not run by CI: run it yourself,
 // from the repo root, whenever you're ready to cut a new release --

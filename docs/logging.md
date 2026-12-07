@@ -108,7 +108,7 @@ hauler-<slug>-YYYY-MM-DD-HH.<level>.log
 
 - `<slug>`: the logger name lowercased with every non `a-z` character removed (`Re-queue` → `requeue`, `Correct ?` → `correct`, `Output - Error` → `outputerror`).
 - `<level>`: the level of the **call**, so one logger can produce several files (`hauler-redis-….debug.log`, `….info.log`, `….warn.log`).
-- `YYYY-MM-DD-HH` is an **hourly bucket in the process's local time** (verified: `TZ=Asia/Tokyo` produced hour 16 while UTC was 07). The `timestamp` field inside is always UTC. Run the containers with `TZ=UTC`, otherwise file hours and entry timestamps disagree — and `Tracer/src/logs.ts` interprets the hour as UTC.
+- `YYYY-MM-DD-HH` is an **hourly bucket in the process's local time** (verified: `TZ=Asia/Tokyo` produced hour 16 while UTC was 07). The `timestamp` field inside is always UTC. Run the containers with `TZ=UTC`, otherwise file hours and entry timestamps disagree.
 - Files live in `global.log.dir` (default `./logs`), created if missing. Deployments with one directory per worker keep each worker's logs separate.
 
 ### 4.2 Rotation
@@ -116,7 +116,7 @@ hauler-<slug>-YYYY-MM-DD-HH.<level>.log
 | Trigger | Result (verified) |
 |---|---|
 | New hour | New file `…-HH.<level>.log`; the previous hour's file is gzip-archived (`….log.gz`) |
-| File exceeds `size` MB | Continues in `….log.1`, then `.2`, `.3`… of the same hour; archived parts become `….log.1.gz`, `….log.2.gz`, … (naming per `Tracer/src/logs.ts`; the `.N` part naming itself was verified) |
+| File exceeds `size` MB | Continues in `….log.1`, then `.2`, `.3`… of the same hour; archived parts become `….log.1.gz`, `….log.2.gz`, … (the `.N` part naming was verified) |
 | More than `number` files | Oldest files removed *(retention not verified; see below)* |
 
 A hidden `.<hash>-audit.json` file per logger sits in the log directory — ignore it.
@@ -430,8 +430,6 @@ So `requeue`/`update` trail the failure line by **at least 30 s**.
 3. `.gz` files are the same content, compressed.
 4. Within a file, read top to bottom; across files, merge by `timestamp`.
 
-`Tracer/` implements this scan.
-
 ---
 
 ## 8. Tracing a `data_id` — which files carry it
@@ -448,13 +446,7 @@ So `requeue`/`update` trail the failure line by **at least 30 s**.
 | `reporter` | yes, one line per accepted notification (`status` = `cached`, `late`, `failed`, `missed`) | `downloader_id`, `wnm_id` |
 | `redis`, `cleanredis`, `config`, `valid`, `change` | not per-message | – |
 
-The repo's `Tracer/` tool does this search for you: it scans every worker's `logs/` directory (plain and `.gz`, including `.N` parts), matches the id anywhere in the line, and prints one chronological narrative:
-
-```bash
-./wis2hauler-tracer-linux-x64 <data_id-or-wnm-id> --root /path/to/logs
-```
-
-Plain `grep` returns lines in file order, not time order, and keys are alphabetical, so a plain `sort` does not sort by time. Sort on the `timestamp` value instead. For lines that only carry `gid` (`outputcomplete`, `outputerror`, `ack`), first find the `gid` in the matching `aria` line. (`outputcomplete` and `outputerror` carry `data_id` themselves unless the gid record was already gone.)
+To search, scan every worker's `logs/` directory (plain and `.gz`, including `.N` parts) for the id, e.g. `zgrep -h '<data_id>' logs/hauler-*`. Plain `grep` returns lines in file order, not time order, and keys are alphabetical, so a plain `sort` does not sort by time. Sort on the `timestamp` value instead. For lines that only carry `gid` (`outputcomplete`, `outputerror`, `ack`), first find the `gid` in the matching `aria` line. (`outputcomplete` and `outputerror` carry `data_id` themselves unless the gid record was already gone.)
 
 ---
 
@@ -467,7 +459,7 @@ Plain `grep` returns lines in file order, not time order, and keys are alphabeti
 5. **A malformed stream entry has no `Decision` line**; it only reaches `Subscriber Process` (`consumer: malformed WNM on stream entry …`). Every other parsed entry has exactly one.
 6. **`Publish` is written before the publish succeeds.** Absence of an error line, not presence of `Publish`, is the signal that the republish worked.
 7. **Retention is count-based and hourly** (default 25 files per logger), so quiet loggers keep roughly a day of history.
-8. **Disk volume at `debug`.** `Filter` (full WNM) and `Received` fire per message and `Publish` carries the full WNM; on a busy feed expect large files and several size-rotation parts (`.N`) within a single hour; `Tracer/README.md` reports 20 MB+/hour for `Filter` alone.
+8. **Disk volume at `debug`.** `Filter` (full WNM) and `Received` fire per message and `Publish` carries the full WNM; on a busy feed expect large files and several size-rotation parts (`.N`) within a single hour.
 
 ## 10. Flowcharts: every structured log entry, in processing order
 

@@ -9,7 +9,7 @@ Bun/TypeScript WIS2 downloader (SUBSCRIBER, DOWNLOADER, CLEANER, REPORTER, REPLA
 - Typecheck: `bun run typecheck` (`tsc --noEmit`)
 - Tests: `bun test`
 - Run: `bun src/main.ts <config.yaml>` (sanitized example: `fixtures/example.valid.yaml`)
-- Release version bump: `bun scripts/bump-version.ts` (main) or `bun scripts/bump-version.ts Tracer/VERSION`. Format `YYYY.M.X`, no leading zero on the month. Updates `package.json` too.
+- Release version bump: `bun scripts/bump-version.ts`. Format `YYYY.M.X`, no leading zero on the month. Updates `package.json` too.
 
 Before calling anything done: typecheck and tests both pass, and say so. Redis changes must also be tried against a real cluster (see ADR 0005).
 
@@ -17,8 +17,7 @@ Before calling anything done: typecheck and tests both pass, and say so. Redis c
 
 - `docs/` — committed product docs. `docs/decisions/` — ADRs (why we chose X, what we rejected). Read the relevant ones before changing a mechanism they cover.
 - `CHANGELOG.md` — user-visible changes per release. Update it with every change.
-- `notes/`, `_to_delete/`, `dev.yaml`, `dist/` — local only, gitignored. Never commit them. Durable conclusions from `notes/` go into an ADR.
-- `Tracer/` — standalone log-tracing CLI with its own `VERSION` and release cadence.
+- `notes/`, `_to_delete/`, `dev.yaml`, `dist/`, `Tracer/` — local only, gitignored. Never commit them. Durable conclusions from `notes/` go into an ADR.
 
 ## Workflow
 

@@ -1,6 +1,6 @@
 # 0011. Version scheme `YYYY.M.X`, Tracer released separately
 
-- Status: accepted
+- Status: accepted. Tracer part obsolete: Tracer removed from the repo on 2026-12-07 (Maintainer: not usable).
 - Date: 2026-09-21, amended 2026-10-03
 - Related: commits d0baf52, 77d1a9b, 7228901; `scripts/bump-version.ts`
 

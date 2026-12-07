@@ -228,7 +228,7 @@ export const defaultSleep = (ms: number): Promise<void> => new Promise((resolve)
 
 // receivedLog's "bytes" -- see its call site below for the full story
 // (2026-09-21, NOT a port). Deliberately generic/recursive rather than
-// Wnm-shaped, same reasoning as the tracer's own valueContains: this
+// Wnm-shaped: this
 // project's WNM shape has already changed more than once, don't
 // hardcode it here either.
 function sortKeysDeep(value: unknown): unknown {

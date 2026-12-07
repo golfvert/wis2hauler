@@ -1,10 +1,13 @@
 # Changelog
 
-Format: [Keep a Changelog](https://keepachangelog.com/). Versions are `YYYY.M.X` (see `docs/decisions/0011-versioning-yyyy-m-x.md`). Tracer has its own `Tracer/VERSION`.
+Format: [Keep a Changelog](https://keepachangelog.com/). Versions are `YYYY.M.X` (see `docs/decisions/0011-versioning-yyyy-m-x.md`). Tracer (log-tracing CLI) was removed from the repo on 2026-12-07.
 
 Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, so they are terse. Decisions behind them are in `docs/decisions/`. From now on, add an entry with each change.
 
 ## [Unreleased]
+
+### Removed
+- **Tracer** (`Tracer/`, the `wis2hauler-tracer` log-tracing CLI): not usable, removed from the repository and from the release workflow (no more `tracer-*` releases). `docs/logging.md` no longer refers to it. Existing `tracer-*` releases on GitHub are left as they are.
 
 ### Docs
 - README: Authors section (architecture, concept and Node-RED original by Remy Giraud / golfvert; code written by Claude); `package.json` `author`; `.mailmap`.

@@ -65,3 +65,6 @@ examples/**/letsencrypt/
 # secrets (e.g. examples/03-split-queues/phase-3-tls/.env.example) --
 # .env.* above would otherwise exclude them too.
 !examples/**/.env.example
+
+# Tracer: local only, not usable (removed from the repo 2026-12-07)
+Tracer/
