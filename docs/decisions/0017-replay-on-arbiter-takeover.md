@@ -20,8 +20,8 @@ Agreed with the Maintainer, 2026-12-07: Redis hand-off, no default, a config che
 - **Absent means no replay at all.** There is no default.
 - Config errors:
   - not a positive number;
-  - **above 900 (15 minutes)**;
-  - set with `status: master` (the master never takes over, same rule as `peer`).
+  - **above 900 (15 minutes)**.
+- Set with `status: master`: **ignored, with a warning**; the config stays valid (Maintainer, 2026-12-07). The master never takes over. This makes it possible to keep the same `arbiter` block on both sides and change only `status`. (`peer` with `status: master` is still an error, as in ADR 0014.)
 
 ### Window
 On takeover (`process-mode -> run`), the backup ARBITER computes:
