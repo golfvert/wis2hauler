@@ -82,7 +82,7 @@ Set `user` (wis2hauler) and `UID`/`GID` (aria2) in the compose file to the uid/g
 
 A config file is required in every case — there is no default path. See [`docs/configuration-and-roles.md`](docs/configuration-and-roles.md) for every option, and `fixtures/*.yaml` for working examples (a full multi-role config, a minimal single-role one, and one that fails validation on purpose).
 
-Every running instance exposes a small HTTP admin API (`GET /get`, `POST /set`, plus role-specific routes) on `global.http-port` (default `8080`), regardless of which roles it carries. See the "Runtime admin API" section of the configuration doc.
+Every running instance exposes a small HTTP admin API (`GET /get`, `POST /set`, plus role-specific routes) on `global.http-port` (default `8080`), regardless of which roles it carries. Reference with examples (changing subscriptions, halting the instance, credentials, replay): [`docs/admin-api.md`](docs/admin-api.md).
 
 ## Building a standalone binary
 
@@ -111,7 +111,8 @@ The test suite (55+ test files under `src/**/__tests__/`) exercises the pure dec
 ## Documentation
 
 - [`docs/deployment.md`](docs/deployment.md) — Docker vs. standalone binary, single-node vs. Redis Cluster, volumes, networking, reverse proxy/Traefik notes.
-- [`docs/configuration-and-roles.md`](docs/configuration-and-roles.md) — every `configuration.yml` key, the five roles and how they combine, the leader-election/heartbeat mechanism, and the runtime HTTP admin API (`/get`, `/set`, `/replayer`).
+- [`docs/configuration-and-roles.md`](docs/configuration-and-roles.md) — every `configuration.yml` key, the five roles and how they combine, the leader-election/heartbeat mechanism.
+- [`docs/admin-api.md`](docs/admin-api.md) — the runtime HTTP admin API (`/get`, `/set`, `/replayer`, …): what each key changes, on which replicas, with examples.
 - [`docs/source-overview.md`](docs/source-overview.md) — a guided tour of every file under `src/`, organized by module, for anyone modifying the code.
 
 ## Project layout

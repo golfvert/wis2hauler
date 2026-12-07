@@ -14,7 +14,7 @@ bun src/main.ts <configuration.yml>
 
 The config file path is a **required positional argument** — there is no default path and no fallback location. At startup, the file is read once, parsed as YAML, and validated (`src/config/validate.ts`, layered on top of a TypeBox structural schema in `src/config/schema.ts`). If validation fails, the process logs every error and warning and exits with status `1` — nothing subscribes, downloads, or serves HTTP until the file is fixed and the process is restarted.
 
-A subset of YAML settings can also be changed at runtime through `POST /set` (and, for replay, `POST /replayer`) without restarting the process — these are marked **runtime-settable** below. A runtime change is **not** written back to the YAML file and is **per-process** (not shared with other instances) — restarting reloads the file's original values. See "Runtime admin API" at the end of this document for the mechanics.
+A subset of YAML settings can also be changed at runtime through `POST /set` (and, for replay, `POST /replayer`) without restarting the process — these are marked **runtime-settable** below. A runtime change is **not** written back to the YAML file and is **per-process** (only the replica you call) — restarting reloads the file's original values. Exceptions: `process-mode` and `credentials` are stored in Redis, shared by every replica on it, and survive restarts. See [`admin-api.md`](admin-api.md).
 
 ---
 
@@ -207,11 +207,11 @@ Tracing costs nothing below `debug`. `Received`, `Decision` and `Duplicate` hand
 
 **Everything else**
 
-Every JSON line carries `logger` (the slug used in the filename) and `worker` (`global.worker`). Operational messages (role start and stop, failures, aria2 or broker connectivity, per-message failures) are written by the process loggers `Main Process`, `Subscriber Process`, `Downloader Process`, `Cleaner Process`, `Reporter Process`, `Replayer Process`, `Heartbeat Process` and `Admin Process`, always at `info`, with `severity` (`info`, `warn`, `error`) and `message`; per-message failures also carry `data_id`, `downloader_id`, `topic` or `entryId` where known. Log verbosity is controlled only by `log.level` and `log-level-role`. Only the pre-config usage and `config invalid` output and the process entrypoint's fatal handler are printed outside the log sink.
+Every JSON line carries `logger` (the slug used in the filename) and `worker` (`global.worker`). Operational messages (role start and stop, failures, aria2 or broker connectivity, per-message failures) are written by the process loggers `Main Process`, `Subscriber Process`, `Downloader Process`, `Cleaner Process`, `Reporter Process`, `Replayer Process`, `Heartbeat Process`, `Admin Process` and `Process Mode`, always at `info`, with `severity` (`info`, `warn`, `error`) and `message`; per-message failures also carry `data_id`, `downloader_id`, `topic` or `entryId` where known. Log verbosity is controlled only by `log.level` and `log-level-role`. Only the pre-config usage and `config invalid` output and the process entrypoint's fatal handler are printed outside the log sink.
 
 ### `subscriber.mqtt.subscribe` — required, runtime-settable
 
-The MQTT topic patterns subscribed to on the global brokers — only messages matching one of these ever reach the download pipeline. Validated against the strict 6-level WIS2 topic grammar (`origin|cache|monitor|+` / `a` / `wis2` / `<centre-id-with-hyphen>|+` / `data|metadata|+` / ...), with `#` only legal as the final level.
+The MQTT topic patterns subscribed to on the global brokers — only messages matching one of these ever reach the download pipeline. A runtime change (`POST /set`) re-subscribes GB1/GB2 within about a second, on that replica only ([`admin-api.md`](admin-api.md#32-subscribe-subscriber-this-replica-only)). Validated against the strict 6-level WIS2 topic grammar (`origin|cache|monitor|+` / `a` / `wis2` / `<centre-id-with-hyphen>|+` / `data|metadata|+` / ...), with `#` only legal as the final level.
 
 ### `subscriber.mqtt.exclude` — optional, runtime-settable
 
@@ -253,20 +253,20 @@ subscriber:
         max-length: 10485760
 ```
 
-Also settable at runtime without a restart, via `POST /set` (`SUBSCRIBER` role required) — see "Runtime admin API" below. This **replaces the whole list**, so include every rule you want active, not just the one you're adding:
+Also settable at runtime without a restart, via `POST /set` (`SUBSCRIBER` role required, that replica only) — see [`admin-api.md`](admin-api.md#34-override-subscriber-this-replica-only). This **replaces the whole list**, so include every rule you want active, not just the one you're adding:
 
 ```bash
 curl -X POST http://localhost:8080/set -H 'content-type: application/json' \
   -d '{"override": [{"topic": "origin/a/wis2/ca-eccc-msc/data/recommended/atmospheric-composition/experimental/#"}]}'
 ```
 
-### `subscriber.mqtt.qos` — optional, default `0`
+### `subscriber.mqtt.qos` — optional, default `1`
 
-The MQTT QoS every subscribe list (and replay) subscription is made at.
+The MQTT QoS (`0`, `1` or `2`) of every GB1/GB2 subscription, including those made after a runtime `subscribe` change, and of the topics the heartbeat advertises. Any other value is a config error. Default `1`, which is what earlier versions always used whatever this key said.
 
 ### `subscriber.mqtt.global-replay` — optional, runtime-settable via `POST /replayer`
 
-When non-null, an extra `replay/a/wis2/<value>/#` subscription is added. Combined with a `REPLAYER`-triggered replay, is allows getting notification messages that have been missed (See Global Replay feature as defined in WIS2 Guide).
+When non-null, the heartbeat advertises an extra `replay/a/wis2/<value>/<uuid>/#` topic, used by a `REPLAYER`-triggered replay to get notifications that were missed (see the Global Replay feature in the WIS2 Guide). SUBSCRIBER does **not** subscribe to it by itself: replayed notifications are received only if a `subscribe` pattern matches them. See [`admin-api.md`](admin-api.md#5-replayer-endpoints).
 
 ---
 
@@ -380,54 +380,9 @@ Each of `CLEANER`, `REPORTER`, and `REPLAYER` separately polls that same shared 
 
 ## Runtime admin API
 
-Every instance exposes this on `global.http-port` (default `8080`), regardless of active roles. Changes take effect immediately in the running process and are **not** written back to the YAML file — a restart reverts to the file's values. State is **per-process**, not shared across instances (the same as the original Node-RED `global` context was never cross-instance either).
+Every replica serves `GET /get` and `POST /set` on `global.http-port`, plus `/replayer`, `/reporter/primary`, `/replayer/primary`, `/metrics` and `/caddy` depending on its roles. Full reference, with every key, its scope, the exact responses and errors, and recipes: [`admin-api.md`](admin-api.md).
 
-### `GET /get[?key=<name>]`
-
-Without `key`, returns every field the instance's active roles are allowed to see. With `key`, returns just that field (`400` for an unknown key, `403` if the current roles aren't allowed to see it).
-
-| Key | Requires role | Returns |
-|---|---|---|
-| `process-mode` | any | `"run"` or `"halt"` |
-| `log-level` | any | the global default log level |
-| `log-level-role` | any | the per-role log-level override map |
-| `worker` | any | `global.worker` |
-| `queue` | any | `global.queue` |
-| `subscribe` / `exclude` | `SUBSCRIBER` | the active topic lists |
-| `global-replay` | any | the active replay topic, or `null` |
-| `credentials` | `DOWNLOADER` | the current in-memory `{topic: {username, password}}` map |
-
-`override` is settable (see the `POST /set` table below) but not currently readable back through `GET /get` — `?key=override` returns `400` (unknown key), a gap in this table's counterpart on the get side, not a rule against it. Until that's added, the only way to confirm what's active is whatever you last `POST`ed (or the static YAML, if it hasn't been patched at runtime).
-
-### `POST /set`
-
-Body is a JSON object; any subset of these keys may be present in one request. The response reports what was applied and what wasn't: `{"changes": {"<key>": {"value": ..., "changed": true|false}}, "errors"?: [...]}`.
-
-| Key | Requires role | Effect |
-|---|---|---|
-| `process-mode` | any | `"halt"` pauses subscribing/downloading without a restart; `"run"` resumes. |
-| `log-level` | any | Changes the global default level immediately. |
-| `log-level-role` | any | `{"role": "SUBSCRIBER", "value": "debug"}` — per-role override; `value: null` clears it. |
-| `subscribe` / `exclude` | `SUBSCRIBER` | Replaces the active list; brokers re-subscribe in the background. |
-| `override` | `SUBSCRIBER` | Replaces the active rule list wholesale — see `subscriber.mqtt.override` above for the rule shape. Include every rule you want kept, not just the one being added or changed. |
-| `credentials` | `DOWNLOADER` | `{"op": "create"\|"update"\|"delete", "topic": "...", "username"?: "...", "password"?: "..."}` — applied as a real Redis HSET/HDEL, picked up by every `DOWNLOADER` instance within its next 10s sync. |
-
-Example — pause a instance for maintenance:
-
-```bash
-curl -X POST http://localhost:8080/set -H 'content-type: application/json' \
-  -d '{"process-mode": "halt"}'
-```
-
-### `POST /replayer` — primary-gated
-
-Only the currently-elected `REPLAYER` primary processes this; every other instance returns `403` immediately. Use `GET /replayer/primary` first to find which one that is.
-
-| Key | Type | Effect |
-|---|---|---|
-| `global-replay` | string | Sets the replay topic identifier used to build the `replay/a/wis2/<value>/<uuid>/#` subscription. |
-| `replay` | `{from, to}` (minutes before now; `to: 0` means "up to now") | Triggers a one-off historical replay for that window. |
-
-### `GET /reporter/primary` / `GET /replayer/primary`
-
-`200` if this instance currently holds that role's election, `404` otherwise — use these to find which instance is actively serving metrics or replay requests.
+In short:
+- `process-mode` (`run`/`halt`) and `credentials` are stored in Redis, apply to every replica on it, and survive restarts.
+- `subscribe`, `exclude`, `override`, `log-level` and `log-level-role` apply at once, but only to the replica you call, and the YAML applies again at restart.
+- The API has no authentication. Restrict access to the port.
