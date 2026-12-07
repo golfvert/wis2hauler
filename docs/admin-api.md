@@ -138,7 +138,7 @@ curl -s -X POST $H/set -H 'content-type: application/json' -d '{"process-mode":"
 curl -s -X POST $H/set -H 'content-type: application/json' -d '{"process-mode":"run"}'
 ```
 
-On a **backup instance with an ARBITER** (master/backup, ADR 0014), the ARBITER sets `process-mode` itself on takeover and give-back, overriding any manual value at its next transition. On the master, the ARBITER never changes it. See [`deployment.md`](deployment.md#masterbackup-on-two-hosts-arbiter).
+On a **backup instance with an ARBITER** (master/backup, ADR 0014), the ARBITER sets `process-mode` itself on takeover and give-back, overriding any manual value at its next transition. On the master, the ARBITER never changes it. See [`deployment.md`](configuration-and-roles.md#masterbackup-on-two-hosts-arbiter).
 
 If Redis cannot be written, the key is rejected and **not** applied locally either:
 `{"changes":{},"errors":["process-mode: could not be written to Redis: <reason>"]}`.

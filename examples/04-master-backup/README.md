@@ -5,7 +5,7 @@ complete single-node deployment (one wis2hauler, one aria2, one Valkey,
 no Redis Cluster), and the new `ARBITER` role pairs them as a static
 master/backup. Host A downloads; host B stays halted and takes over
 when host A fails, then gives back when it returns. See
-[`docs/deployment.md`](../../docs/deployment.md#masterbackup-on-two-hosts-arbiter)
+[`docs/configuration-and-roles.md`](../../docs/configuration-and-roles.md#masterbackup-on-two-hosts-arbiter)
 and ADRs 0014 and 0017.
 
 ```
