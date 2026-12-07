@@ -56,9 +56,20 @@ import {
 	ORIGIN_METADATA_EXCLUDE_RULE,
 } from './ingest.ts';
 import { runConsumerLoop, type ConsumerDeps } from './consumer.ts';
+import { runSubscriptionGate, type GatedConnection } from './subscription-gate.ts';
+import { subscribeQos, type OverrideRule } from '../config/schema.ts';
+import { abortableSleep } from '../admin/process-mode.ts';
 import { createSourceLogger, type LevelGate } from '../logging/logger.ts';
 import type { LogSink } from '../logging/sink.ts';
 import { cacheDeadlineSeconds } from '../wis2/cache-deadline.ts';
+
+/** Values a /set can change while SUBSCRIBER runs (ADR 0014, 0015). Read on use, never cached across a change. */
+export interface SubscriberLive {
+	halted: () => boolean;
+	subscribe: () => readonly string[];
+	exclude: () => readonly string[];
+	override: () => readonly OverrideRule[];
+}
 
 // GB2's fixed per-message ingest delay (flows.json node 68d4df2b43657354).
 const GB2_INGEST_DELAY_MS = 2000;
@@ -71,6 +82,7 @@ export async function runSubscriber(
 	publishClients: MqttLike[],
 	logSink?: LogSink,
 	gate?: LevelGate,
+	live?: SubscriberLive,
 ): Promise<void> {
 	const sub = config.subscriber;
 	if (!sub) throw new Error('runSubscriber called without a subscriber: config section (global.roles includes SUBSCRIBER but validation should have caught this)');
@@ -82,8 +94,11 @@ export async function runSubscriber(
 	const redisConn = createRedisConnection(config.global.redis);
 	const store = new IoredisStore(redisConn);
 
-	const subscribeTopics = sub.mqtt.subscribe;
-	const baseExclude = sub.mqtt.exclude ?? [];
+	// Live values (ADR 0014/0015) when main() passes them, else the YAML.
+	const halted = live?.halted ?? (() => false);
+	const subscribeTopics = live?.subscribe ?? (() => sub.mqtt.subscribe);
+	const baseExclude = live?.exclude ?? (() => sub.mqtt.exclude ?? []);
+	const override = live?.override ?? (() => sub.mqtt.override);
 	// One shared exclude list for BOTH GB1 and GB2 -- see this file's
 	// header comment. global-cache mode on: add the recommended-topic
 	// exemption (this replica IS a Global Cache, so recommended data is
@@ -94,9 +109,19 @@ export async function runSubscriber(
 	// see ingest.ts's doc comment on those two constants). The two cases
 	// are mutually exclusive by construction (one gate on the same
 	// globalCacheMode), so this never applies both.
-	const effectiveExclude = globalCacheMode
-		? [...baseExclude, RECOMMENDED_TOPIC_EXCLUDE_RULE]
-		: [...baseExclude, ORIGIN_CORE_EXCLUDE_RULE, ORIGIN_METADATA_EXCLUDE_RULE];
+	const safetyRules = globalCacheMode ? [RECOMMENDED_TOPIC_EXCLUDE_RULE] : [ORIGIN_CORE_EXCLUDE_RULE, ORIGIN_METADATA_EXCLUDE_RULE];
+	// Rebuilt only when a /set replaces the list (RuntimeConfigStore
+	// replaces, never mutates, so identity is enough) -- read per message.
+	let lastBase: readonly string[] | undefined;
+	let lastEffective: readonly string[] = [];
+	const effectiveExclude = (): readonly string[] => {
+		const base = baseExclude();
+		if (base !== lastBase) {
+			lastBase = base;
+			lastEffective = [...base, ...safetyRules];
+		}
+		return lastEffective;
+	};
 
 	// Informational, once per SUBSCRIBER startup -- not per connection --
 	// so this is never a silent behavior change: with global-cache mode
@@ -123,10 +148,17 @@ export async function runSubscriber(
 	// receivedLog is, for the same reason.
 	const filterLog = logSink && gate ? createSourceLogger('Filter', logSink, gate, 'SUBSCRIBER') : undefined;
 
+	// ADR 0014: a replica starting into a halted instance does not
+	// subscribe at all; runSubscriptionGate below subscribes on 'run'.
+	const qos = subscribeQos(sub.mqtt);
+	const startHalted = halted();
+	const startTopics = [...new Set(subscribeTopics())];
+	const gated: GatedConnection[] = [];
 	for (let i = 0; i < upstreamClients.length; i++) {
 		const label = `GB${i + 1}`;
 		const client = upstreamClients[i]!;
-		await client.subscribe(subscribeTopics);
+		if (!startHalted) await client.subscribe(startTopics, qos);
+		gated.push({ label, client, subscribed: startHalted ? [] : startTopics, pending: false });
 		const stats = createIngestStats();
 		const handler = createIngestHandler(
 			{
@@ -140,19 +172,24 @@ export async function runSubscriber(
 				log,
 				receivedLog,
 				filterLog,
+				halted,
 			},
 			stats,
 		);
 		client.onMessage((topic, payload) => {
 			void handler(topic, payload).catch((err) => log.error(`[${label}] ingest error on ${topic}: ${err instanceof Error ? err.message : String(err)}`, { source: label, topic }));
 		});
-		log.log(`SUBSCRIBER: ${label} subscribed to ${subscribeTopics.length} subscribe pattern(s)`);
+		log.log(
+			startHalted
+				? `SUBSCRIBER: ${label} not subscribed (process-mode halt)`
+				: `SUBSCRIBER: ${label} subscribed to ${startTopics.length} subscribe pattern(s) at QoS ${qos}`,
+		);
 	}
 
 	const consumerDeps: ConsumerDeps = {
 		store,
 		queue,
-		override: sub.mqtt.override,
+		override,
 		weightSources: sub['weight-sources'] ? new Map(Object.entries(sub['weight-sources'])) : undefined,
 		// DEFAULT_WEIGHT_DELAY_SECONDS: no maintainer-specified default was
 		// ever set for this scale parameter being entirely absent from
@@ -167,6 +204,7 @@ export async function runSubscriber(
 		// case for a misconfigured or deliberately low weight.
 		weightDelayMaxSeconds: sub['weight-delay-max-seconds'] ?? 120,
 		random: Math.random,
+		halted,
 		globalCacheMode,
 		cacheDeadlineSeconds: cacheDeadlineSeconds(config),
 		centreId,
@@ -201,7 +239,10 @@ export async function runSubscriber(
 	};
 
 	log.log('SUBSCRIBER: consumer loop starting');
-	await runConsumerLoop(consumerDeps, signal);
+	await Promise.all([
+		runConsumerLoop(consumerDeps, signal),
+		runSubscriptionGate({ connections: gated, topics: subscribeTopics, qos, halted, log, sleep: (ms) => abortableSleep(ms, signal) }, signal),
+	]);
 	log.log('SUBSCRIBER: shutdown signalled');
 
 	// upstreamClients/publishClients are NOT closed here -- main.ts (the

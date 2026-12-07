@@ -16,12 +16,18 @@ import mqtt, { MqttClient, type IClientOptions } from 'mqtt';
 import { browserStreamBuilder } from 'mqtt/lib/connect/ws';
 import type { BrokerConfig } from '../config/schema.ts';
 import type { MqttLike } from './types.ts';
+import { DEFAULT_SUBSCRIBE_QOS } from '../config/schema.ts';
 
 function wrapMqttClient(client: MqttClient): MqttLike {
 	return {
-		subscribe(topics) {
+		subscribe(topics, qos = DEFAULT_SUBSCRIBE_QOS) {
 			return new Promise((res, rej) => {
-				client.subscribe([...topics], { qos: 1 }, (err) => (err ? rej(err) : res()));
+				client.subscribe([...topics], { qos }, (err) => (err ? rej(err) : res()));
+			});
+		},
+		unsubscribe(topics) {
+			return new Promise((res, rej) => {
+				client.unsubscribe([...topics], (err) => (err ? rej(err) : res()));
 			});
 		},
 		onMessage(handler) {

@@ -42,6 +42,7 @@ export const GET_FIELDS: Record<string, GetField> = {
 	queue: { roles: null, get: (ctx) => ctx.config.global.queue ?? null },
 	subscribe: { roles: ['SUBSCRIBER'], get: (ctx) => ctx.store.getSubscribe() },
 	exclude: { roles: ['SUBSCRIBER'], get: (ctx) => ctx.store.getExclude() },
+	override: { roles: ['SUBSCRIBER'], get: (ctx) => ctx.store.getOverride() },
 	whitelist: { roles: ['SUBSCRIBER'], deprecatedFor: 'subscribe', get: (ctx) => ctx.store.getSubscribe() },
 	blacklist: { roles: ['SUBSCRIBER'], deprecatedFor: 'exclude', get: (ctx) => ctx.store.getExclude() },
 	'global-replay': { roles: null, get: (ctx) => ctx.store.getGlobalReplay() },

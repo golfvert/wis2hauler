@@ -165,8 +165,12 @@ export class FakeMqtt implements MqttLike {
 	published: { topic: string; payload: string }[] = [];
 	private handler: ((topic: string, payload: Buffer) => void) | undefined;
 
-	async subscribe(topics: readonly string[]): Promise<void> {
+	async subscribe(topics: readonly string[], _qos?: 0 | 1 | 2): Promise<void> {
 		this.subscribedTopics.push(...topics);
+	}
+
+	async unsubscribe(topics: readonly string[]): Promise<void> {
+		this.subscribedTopics = this.subscribedTopics.filter((t) => !topics.includes(t));
 	}
 
 	onMessage(handler: (topic: string, payload: Buffer) => void): void {

@@ -387,6 +387,7 @@ describe('processEntry', () => {
 		const w = wnm('m6c');
 		const failingClient = {
 			subscribe: async () => {},
+			unsubscribe: async () => {},
 			onMessage: () => {},
 			publish: async () => {
 				throw new Error('mqtt client not connected (cannot publish to cache/a/wis2/fr-meteofrance/data/foo)');
@@ -421,6 +422,7 @@ describe('processEntry', () => {
 		const w = wnm('m6d', { cache: false });
 		const failingClient = {
 			subscribe: async () => {},
+			unsubscribe: async () => {},
 			onMessage: () => {},
 			publish: async () => {
 				throw new Error('mqtt client not connected (cannot publish to cache/a/wis2/fr-meteofrance/data/foo)');
@@ -856,7 +858,44 @@ describe('lineage (origin-topic data_id duplicate detection)', () => {
 	});
 });
 
+describe('processEntry: live override (ADR 0015)', () => {
+	test('override as a getter is read for each entry', async () => {
+		const store = new FakeStore();
+		let rules: { topic: string }[] = [];
+		const deps = baseDeps(store, { globalCacheMode: true, override: () => rules });
+
+		await processEntry(entry('origin/a/wis2/fr-meteofrance/data/foo', wnm('ov-1'), '1-0'), deps);
+		expect(store.workQueue).toHaveLength(1);
+
+		rules = [{ topic: 'origin/a/wis2/fr-meteofrance/data/#' }];
+		await processEntry(entry('origin/a/wis2/fr-meteofrance/data/bar', wnm('ov-2'), '2-0'), deps);
+		expect(store.workQueue).toHaveLength(1); // publish-only, not queued for download
+	});
+});
+
 describe('runConsumerLoop', () => {
+	test('halted: no raw-stream read until back to run, then resumes', async () => {
+		const store = new FakeStore();
+		let reads = 0;
+		store.readRawMessages = async () => {
+			reads++;
+			await new Promise((r) => setTimeout(r, 2));
+			return [];
+		};
+		let halted = true;
+		const ac = new AbortController();
+		const deps = baseDeps(store, { halted: () => halted, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
+		const loopPromise = runConsumerLoop(deps, ac.signal, '0-0', 5, 10);
+
+		await new Promise((r) => setTimeout(r, 40));
+		expect(reads).toBe(0);
+		halted = false;
+		await new Promise((r) => setTimeout(r, 40));
+		ac.abort();
+		await loopPromise;
+		expect(reads).toBeGreaterThan(0);
+	});
+
 	test('processes entries from the store and stops once the signal is aborted', async () => {
 		const store = new FakeStore();
 		const w = wnm('loop-1');

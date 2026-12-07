@@ -6,7 +6,7 @@
 // shared election hash regardless of which roles it carries, per the
 // Setup tab's "Ready ?" gate: config_valid && process-mode==='run',
 // no role condition -- see heartbeat.ts's own header).
-import type { Config, Role } from '../config/schema.ts';
+import { subscribeQos, type Config, type Role } from '../config/schema.ts';
 import { createRedisConnection } from '../redis/ioredis-store.ts';
 import { IoredisElectionStore } from '../redis/ioredis-election-store.ts';
 import { runHeartbeatLoop, type HeartbeatDeps } from './heartbeat.ts';
@@ -34,7 +34,7 @@ export function deriveHeartbeatTopics(config: Config, uuid: string): HeartbeatTo
 	const sub = config.subscriber;
 	if (!sub) return [];
 
-	const qos = typeof sub.mqtt.qos === 'number' ? sub.mqtt.qos : 0;
+	const qos = subscribeQos(sub.mqtt);
 	const globalReplay = typeof sub.mqtt['global-replay'] === 'string' ? sub.mqtt['global-replay'] : null;
 	const topics = globalReplay === null ? sub.mqtt.subscribe : [...sub.mqtt.subscribe, `replay/a/wis2/${globalReplay}/${uuid}/#`];
 

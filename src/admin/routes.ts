@@ -17,6 +17,7 @@ import type { Config, Role } from '../config/schema.ts';
 import type { RuntimeConfigStore } from './runtime-store.ts';
 import type { DownloaderStore } from '../downloader/store.ts';
 import type { SourceLogger } from '../logging/logger.ts';
+import type { ProcessModeStore } from './process-mode.ts';
 import { GET_FIELDS, buildGetResponse } from './get.ts';
 import { buildSetResponse } from './set.ts';
 
@@ -27,6 +28,8 @@ export interface AdminRouteDeps {
 	// Only non-null when DOWNLOADER is an active role on this replica --
 	// see ./get.ts's GetContext / ./set.ts's SetContext doc comments.
 	credentialsStore: DownloaderStore | null;
+	// Instance-wide process-mode store (ADR 0014) -- see ./set.ts.
+	processModeStore?: ProcessModeStore | null;
 	// Always present -- see ./get.ts's GetContext doc comment.
 	log: typeof console;
 	// "Change ?" (Setup tab, previous-node eeca55e8996b39fc, Info) --
@@ -58,7 +61,7 @@ export function registerAdminRoutes(router: HttpRouter, deps: AdminRouteDeps): v
 		} catch {
 			return jsonResponse(400, { changes: {}, errors: ['Body must be valid JSON.'] });
 		}
-		const result = await buildSetResponse(body, deps.activeRoles, { store: deps.store, credentialsStore: deps.credentialsStore, warn });
+		const result = await buildSetResponse(body, deps.activeRoles, { store: deps.store, credentialsStore: deps.credentialsStore, processModeStore: deps.processModeStore ?? null, warn });
 		// "Change ?" -- one Info log per key the patch actually changed,
 		// matching the original's own "Change ?" switch (7b0525ef3667eb54)
 		// only routing a key onward to logging when its {value,changed}

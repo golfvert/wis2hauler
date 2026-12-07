@@ -40,7 +40,7 @@ describe('createIngestHandler', () => {
 
 		expect(store.rawStream).toHaveLength(1);
 		expect(store.rawStream[0]!.topic).toBe('origin/a/wis2/fr-meteofrance/data/foo');
-		expect(stats).toEqual({ received: 1, unchanged: 0, excluded: 0, duplicate: 0, malformed: 0, ingested: 1 });
+		expect(stats).toEqual({ received: 1, unchanged: 0, excluded: 0, duplicate: 0, malformed: 0, ingested: 1, halted: 0 });
 	});
 
 	test('an unchanged payload on the same topic is dropped by rbe before the exclude check', async () => {
@@ -547,5 +547,34 @@ describe('createIngestHandler', () => {
 			expect(debugCalls.map((c) => c.outcome)).toEqual(['ingested', 'unchanged', 'excluded']);
 			expect(debugCalls[1]).toEqual({ source: 'GB1', topic: 'origin/a/wis2/fr-meteofrance/data/foo', wnm_id: 'msg-filter-debug-level', data_id: 'x', outcome: 'unchanged', wnm: JSON.parse(wnm('msg-filter-debug-level')) });
 		});
+	});
+
+	test('halted: message dropped before any store work, counted as halted', async () => {
+		const store = new FakeStore();
+		const stats = createIngestStats();
+		let halted = true;
+		const handler = createIngestHandler(baseDeps(store, { halted: () => halted }), stats);
+
+		await handler('origin/a/wis2/fr-meteofrance/data/foo', Buffer.from(wnm('msg-h1')));
+		expect(store.rawStream).toHaveLength(0);
+		expect(stats).toEqual({ received: 0, unchanged: 0, excluded: 0, duplicate: 0, malformed: 0, ingested: 0, halted: 1 });
+
+		halted = false;
+		await handler('origin/a/wis2/fr-meteofrance/data/foo', Buffer.from(wnm('msg-h2')));
+		expect(store.rawStream).toHaveLength(1);
+		expect(stats.ingested).toBe(1);
+	});
+
+	test('exclude as a getter is read for each message (live /set, ADR 0015)', async () => {
+		const store = new FakeStore();
+		const stats = createIngestStats();
+		let exclude: string[] = [];
+		const handler = createIngestHandler(baseDeps(store, { exclude: () => exclude }), stats);
+
+		await handler('origin/a/wis2/fr-meteofrance/data/foo', Buffer.from(wnm('live-1')));
+		exclude = ['origin/a/wis2/fr-meteofrance/#'];
+		await handler('origin/a/wis2/fr-meteofrance/data/bar', Buffer.from(wnm('live-2')));
+		expect(stats.ingested).toBe(1);
+		expect(stats.excluded).toBe(1);
 	});
 });

@@ -4,6 +4,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions are `YYYY.M.X`
 
 Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, so they are terse. Decisions behind them are in `docs/decisions/`. From now on, add an entry with each change.
 
+## [Unreleased]
+
+### Changed
+- **`process-mode` now works, and is instance-wide.** Before, `POST /set {"process-mode":"halt"}` was stored but nothing acted on it. It is now written to the Redis key `wis2gc:process-mode`, and every replica on that Redis picks it up within about 1 s, including after a restart (absent key = `run`). `halt` makes SUBSCRIBER unsubscribe from GB1/GB2 (the connections stay up, and `run` subscribes again) and stop reading its raw stream, and DOWNLOADER stop taking new work-queue entries. In-flight downloads finish; CLEANER, REPORTER, REPLAYER and the heartbeat keep running. A `/set` that cannot be written to Redis is rejected with an `errors` entry. Step 1 of ADR 0014.
+- `MqttLike` gains `unsubscribe()`.
+- Every replica opens one more Redis connection (process-mode poll, one `GET` per second) and reads the mode once before any role starts (bounded to 5 s).
+
+- **Runtime `subscribe`, `exclude` and `override` now take effect.** Before, `POST /set` stored them and `GET /get` showed them, but SUBSCRIBER kept using the YAML values. Now `subscribe` re-subscribes GB1/GB2 within about 1 s (only the added and removed patterns are sent), and `exclude`/`override` apply from the next message. Still per replica, and the YAML applies again at restart. ADR 0015.
+- `GET /get?key=override` now returns the rules in use (was `400 unknown key`).
+- **`subscriber.mqtt.qos` is now used for the GB1/GB2 subscriptions.** It was ignored: subscriptions were always QoS 1. Must be `0`, `1` or `2` (other values are a config error). The default is now `1` (was documented as `0`) so deployments without the key keep the QoS they had; the heartbeat advertises the same value.
+- Docs: `subscriber.mqtt.global-replay` does not add a subscription by itself; it was described wrongly.
+
+### Added
+- Process logger `Process Mode` (`hauler-processmode-*.info.log`): mode changes picked up from Redis, read failures (once per outage) and recovery.
+- ADR 0014: ARBITER role, static master/backup across two disjoint instances (accepted; step 2 not implemented yet).
+- ADR 0015: apply runtime `subscribe` / `exclude` / `override` live.
+- `docs/admin-api.md`: full admin API reference: scope of each key (replica vs instance, restart), exact responses and errors, `curl`/`jq` examples for changing subscriptions, recipes.
+
 ## [2026.10.3] - 2026-10-26
 
 ### Changed

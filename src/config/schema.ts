@@ -187,16 +187,25 @@ export const SubscriberMqtt = Type.Object(
 		exclude: Type.Optional(Type.Array(Type.String())),
 		override: Type.Optional(Type.Array(OverrideRule)),
 		'global-replay': Type.Optional(Type.Union([Type.String(), Type.Null()])),
-		// Setup tab's "Configuration" change node (5ebe61e8fc4d96df):
-		// `$type(payload.subscriber.mqtt.qos) = "number" ? payload.subscriber.mqtt.qos : 0`
-		// -- the QoS every subscribe list (and replay-wrapper) topic subscribes
-		// at, ported for ../election/run.ts's deriveHeartbeatTopics().
-		// Not previously in this schema since nothing consumed it before now.
+		// The QoS of the GB1/GB2 subscriptions (subscription-gate.ts) and
+		// of the topics the heartbeat advertises. The original defaulted to
+		// 0 ("Configuration" change node 5ebe61e8fc4d96df), but this port
+		// always subscribed at 1 and ignored this key; 2026-12-06 it is
+		// honoured, with DEFAULT_SUBSCRIBE_QOS = 1 so that deployments
+		// without the key keep the QoS they actually had.
 		qos: Type.Optional(Type.Number()),
 	},
 	{ additionalProperties: true },
 );
 export type SubscriberMqtt = Static<typeof SubscriberMqtt>;
+
+export type MqttQos = 0 | 1 | 2;
+export const DEFAULT_SUBSCRIBE_QOS: MqttQos = 1;
+/** subscriber.mqtt.qos, validated to 0/1/2 by validate.ts; DEFAULT_SUBSCRIBE_QOS when absent. */
+export function subscribeQos(mqtt: { qos?: number } | undefined): MqttQos {
+	const q = mqtt?.qos;
+	return q === 0 || q === 1 || q === 2 ? q : DEFAULT_SUBSCRIBE_QOS;
+}
 
 export const SubscriberSection = Type.Object(
 	{

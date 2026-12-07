@@ -24,8 +24,9 @@
 // only ever invoked once main.ts has already confirmed the config is
 // valid and CLEANER is an active role, which is what that gate existed
 // to wait for. process-mode itself (config/runtime.ts's 'run'|'halt')
-// has no owner anywhere yet in this port -- deferred, like the rest of
-// the live-patch HTTP API, to a later phase.
+// is deliberately NOT applied to CLEANER: since ADR 0014 it halts only
+// SUBSCRIBER intake and DOWNLOADER work-queue reads (../admin/
+// process-mode.ts), so a halted backup instance still cleans its disk.
 import type { Config } from '../config/schema.ts';
 import { createRedisConnection } from '../redis/ioredis-store.ts';
 import { IoredisCleanerStore, IoredisGcStore } from '../redis/ioredis-cleaner-store.ts';

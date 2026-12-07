@@ -84,15 +84,19 @@ One `Bun.serve()` instance per process, always created (not gated behind any rol
 
 ### `src/admin/set.ts`
 
-The `POST /set` half: validates the patch (`config/runtime.ts`), applies the in-memory keys via `RuntimeConfigStore.applyPatch`, and separately applies the one key that store doesn't own itself — `credentials` (a real Redis HSET/HDEL through the downloader's own store) — folding it into the same `{value, changed}` response shape as everything else.
+The `POST /set` half: validates the patch (`config/runtime.ts`), writes `process-mode` to Redis first (`admin/process-mode.ts`; rejected if that fails), applies the in-memory keys via `RuntimeConfigStore.applyPatch`, and separately applies the one key that store doesn't own itself — `credentials` (a real Redis HSET/HDEL through the downloader's own store) — folding it into the same `{value, changed}` response shape as everything else.
 
 ### `src/admin/routes.ts`
 
 Wires `GET /get` and `POST /set` onto the shared `HttpRouter`, and logs one info-level "Change ?" line per key a `/set` request actually changed. `POST /replayer` is **not** here — it lives in `replayer/run.ts` instead, since it needs that role's own election/primary-gate state.
 
+### `src/admin/process-mode.ts`
+
+Instance-wide `process-mode` (ADR 0014): the Redis store for the `wis2gc:process-mode` key, the one-off read `main.ts` does before any role starts (bounded to 5 s), and the 1 s poll that copies the key into `RuntimeConfigStore`. Logs mode changes and Redis outages once each (`Process Mode` logger).
+
 ### `src/admin/runtime-store.ts`
 
-`RuntimeConfigStore`: the live, per-process, in-memory state every admin-API read/write operates on — `process-mode`, `log-level` (plus per-role overrides), `subscribe`/`exclude`/`override`, `global-replay`. Deliberately per-process, matching the original (Node-RED's own `global` context was never shared across instances either). Also implements `LevelGate` (see `logging/logger.ts`), since it's the natural single source of truth for "what level should this role log at right now."
+`RuntimeConfigStore`: the live, per-process, in-memory state every admin-API read/write operates on — `process-mode` (local copy of the Redis key), `log-level` (plus per-role overrides), `subscribe`/`exclude`/`override`, `global-replay`. SUBSCRIBER reads `subscribe`/`exclude`/`override` live through the non-copying `*View()` accessors (ADR 0015); `global-replay` is storage-only. Also implements `LevelGate` (see `logging/logger.ts`), since it's the natural single source of truth for "what level should this role log at right now."
 
 ---
 
@@ -179,8 +183,9 @@ Ingests WIS2 notifications from GB1/GB2, dedups and filters them, and queues mat
 - **`prepare.ts`** — derives the "source" label and the combined `nocache` flag (`properties.cache === false` OR an override match) that `claim.ts` and the job-hash record both need.
 - **`claim.ts`** — the pure claim decision (already-complete / publish-only / download / wait) given pre-fetched Redis results — the SETNX race and EXISTS check themselves live in `consumer.ts`/`store.ts`, not here.
 - **`consumer.ts`** — the XREAD consumer loop: reads raw-stream entries, runs them through `order-links` → `override` → `prepare` → `content-id` → `claim`, and acts on the result (queue a download, publish-only, or drop).
+- **`subscription-gate.ts`** — keeps each GB1/GB2 connection's MQTT subscriptions equal to what's wanted: nothing while `process-mode` is `halt` (ADR 0014), else the runtime `subscribe` list (ADR 0015). Sends only the difference, at most one change in flight per connection, retried every second on failure.
 - **`store.ts`** — the `SubscriberStore` interface behind all of the above's actual Redis I/O. Real implementation: `redis/ioredis-store.ts`.
-- **`run.ts`** — top-level wiring: subscribes the subscribe list on each already-connected GB1/GB2 client (connections themselves are opened by `main.ts`, not here — see its own header comment on that deliberate change), wires messages through `ingest.ts`, and polls the consumer loop every second until shutdown.
+- **`run.ts`** — top-level wiring: subscribes the subscribe list on each already-connected GB1/GB2 client (unless the instance is halted) and then hands them to `subscription-gate.ts`, reads `exclude`/`override` live from `RuntimeConfigStore` when `main.ts` passes them, (connections themselves are opened by `main.ts`, not here — see its own header comment on that deliberate change), wires messages through `ingest.ts`, and polls the consumer loop every second until shutdown.
 
 ---
 

@@ -15,6 +15,7 @@ function makeMqttClient(): { client: MqttLike; published: { topic: string; paylo
 	const published: { topic: string; payload: string }[] = [];
 	const client: MqttLike = {
 		subscribe: async () => {},
+		unsubscribe: async () => {},
 		onMessage: () => {},
 		publish: async (topic: string, payload: string) => {
 			published.push({ topic, payload });
@@ -242,6 +243,7 @@ describe('runFinishing', () => {
 		store.hashes.set('wis2:centre:abc', { 'https://example.com/f.grib2': 'queue' });
 		const client: MqttLike = {
 			subscribe: async () => {},
+			unsubscribe: async () => {},
 			onMessage: () => {},
 			publish: async () => {
 				throw new Error('mqtt client not connected (cannot publish to cache/a/wis2/centre/foo/bar)');

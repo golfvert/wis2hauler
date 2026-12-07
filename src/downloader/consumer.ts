@@ -11,7 +11,8 @@
 // real completion) or error-retry.ts (on a real error).
 //
 // NOT ported: the "Ready ?" switch's own global downloader/redis_ready/
-// config_valid/process-mode gate -- this loop starts only once run.ts
+// config_valid gate (process-mode IS gated since ADR 0014 -- see
+// runConsumerLoop's `halted`) -- this loop starts only once run.ts
 // has already connected everything it needs, which is what that gate
 // existed to wait for; Subscriber's consumer.ts has the same
 // unstated precedent (its own runConsumerLoop starts unconditionally
@@ -296,10 +297,20 @@ export async function pollOnce(deps: ConsumerDeps): Promise<void> {
 	);
 }
 
-export async function runConsumerLoop(deps: ConsumerDeps, signal: AbortSignal, sleep: (ms: number) => Promise<void>, pollIntervalMs = 2000): Promise<void> {
+export async function runConsumerLoop(
+	deps: ConsumerDeps,
+	signal: AbortSignal,
+	sleep: (ms: number) => Promise<void>,
+	pollIntervalMs = 2000,
+	halted: () => boolean = () => false,
+): Promise<void> {
 	while (!signal.aborted) {
 		try {
-			await pollOnce(deps);
+			// ADR 0014: no new work-queue entries while the instance is
+			// halted. In-flight aria2 downloads and their completions/
+			// retries are driven by aria2 notifications, not this loop,
+			// so they still finish.
+			if (!halted()) await pollOnce(deps);
 		} catch (err) {
 			if (signal.aborted) return;
 			deps.log.error(`downloader: poll failed: ${err instanceof Error ? err.message : String(err)}`);

@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { ConfigError, loadConfig } from './config/load.ts';
 import { type Role, type Config, type BrokerConfig } from './config/schema.ts';
-import { runSubscriber } from './subscriber/run.ts';
+import { runSubscriber, type SubscriberLive } from './subscriber/run.ts';
 import { runDownloader } from './downloader/run.ts';
 import { runCleaner } from './cleaner/run.ts';
 import { runReporter } from './reporter/run.ts';
@@ -28,6 +28,7 @@ import type { MqttLike } from './mqtt/types.ts';
 import { createHttpServer, type HttpRouter } from './http/router.ts';
 import { RuntimeConfigStore } from './admin/runtime-store.ts';
 import { registerAdminRoutes } from './admin/routes.ts';
+import { abortableSleep, IoredisProcessModeStore, runProcessModeSync, syncProcessModeOnce, type ProcessModeStore, type ProcessModeSyncDeps } from './admin/process-mode.ts';
 import { createRedisConnection, type RedisConnection } from './redis/ioredis-store.ts';
 import { IoredisDownloaderStore } from './redis/ioredis-downloader-store.ts';
 import type { DownloaderStore } from './downloader/store.ts';
@@ -80,8 +81,12 @@ export interface RoleRunners {
 	// any MQTT connection themselves; they only subscribe/publish/wire
 	// handlers on what they're handed. See connectMqtt/connectMqttBestEffort
 	// below for who actually opens these.
-	subscriber: (config: Config, log: typeof console, signal: AbortSignal, upstreamClients: MqttLike[], publishClients: MqttLike[], logSink?: LogSink, gate?: LevelGate) => Promise<void>;
-	downloader: (config: Config, log: typeof console, signal: AbortSignal, publishClients: MqttLike[], logSink?: LogSink, gate?: LevelGate) => Promise<void>;
+	// halted: instance process-mode is 'halt' (ADR 0014) -- read off the
+	// local RuntimeConfigStore, kept in sync with Redis by
+	// ../admin/process-mode.ts's runProcessModeSync. live: that plus the
+	// runtime subscribe/exclude/override lists (ADR 0015).
+	subscriber: (config: Config, log: typeof console, signal: AbortSignal, upstreamClients: MqttLike[], publishClients: MqttLike[], logSink?: LogSink, gate?: LevelGate, live?: SubscriberLive) => Promise<void>;
+	downloader: (config: Config, log: typeof console, signal: AbortSignal, publishClients: MqttLike[], logSink?: LogSink, gate?: LevelGate, halted?: () => boolean) => Promise<void>;
 	cleaner: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string, logSink?: LogSink, gate?: LevelGate) => Promise<void>;
 	reporter: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string, router: HttpRouter, logSink?: LogSink, gate?: LevelGate) => Promise<void>;
 	replayer: (config: Config, log: typeof console, signal: AbortSignal, processUuid: string, router: HttpRouter, runtimeStore: RuntimeConfigStore) => Promise<void>;
@@ -95,6 +100,10 @@ export interface RoleRunners {
 	// stubs returning an in-memory MqttLike (see main.test.ts).
 	connectMqtt: (broker: BrokerConfig, label: string, clientId: string) => Promise<MqttLike>;
 	connectMqttBestEffort: (broker: BrokerConfig, label: string, clientId: string, log: Pick<typeof console, 'error'>, initialTimeoutMs?: number) => Promise<MqttLike>;
+	// Instance-wide process-mode store (ADR 0014). Required for the same
+	// reason as connectMqtt: a test must say explicitly that it doesn't
+	// want a real Redis.
+	processModeStore: (config: Config) => ProcessModeStore;
 }
 
 export const defaultRunners: RoleRunners = {
@@ -106,6 +115,7 @@ export const defaultRunners: RoleRunners = {
 	heartbeat: runHeartbeat,
 	connectMqtt,
 	connectMqttBestEffort,
+	processModeStore: (config) => new IoredisProcessModeStore(createRedisConnection(config.global.redis)),
 };
 
 // Matches reporter/run.ts's and replayer/run.ts's routes not being in
@@ -228,6 +238,27 @@ export async function main(
 	createSourceLogger('Config', logSink, runtimeStore).info({ path: cli.configPath, worker: config.global.worker, roles: config.global.roles });
 	createSourceLogger('Valid', logSink, runtimeStore).info({ path: cli.configPath, warnings: result.warnings.length });
 
+	// Instance-wide process-mode (ADR 0014): read once BEFORE any role
+	// starts, so a replica restarting into a halted instance never takes
+	// a single message in 'run'. A failed read leaves the default 'run'
+	// (logged); the poll loop below keeps retrying.
+	const processModeStore = runners.processModeStore(config);
+	const processModeLog = procLog('Process Mode');
+	// The poll loop is not a role: it runs until every role has settled
+	// (or the process is signalled) -- see the abort right after
+	// Promise.allSettled(rolePromises) below.
+	const syncAbort = new AbortController();
+	signal.addEventListener('abort', () => syncAbort.abort(), { once: true });
+	const processModeDeps: ProcessModeSyncDeps = { store: processModeStore, runtime: runtimeStore, log: processModeLog, sleep: (ms) => abortableSleep(ms, syncAbort.signal) };
+	await syncProcessModeOnce(processModeDeps);
+	const halted = (): boolean => runtimeStore.getProcessMode() === 'halt';
+	const subscriberLive: SubscriberLive = {
+		halted,
+		subscribe: () => runtimeStore.subscribeView(),
+		exclude: () => runtimeStore.excludeView(),
+		override: () => runtimeStore.overrideView(),
+	};
+
 	const processUuid = randomUUID();
 	const activeRoles = new Set<Role>(roles);
 
@@ -290,6 +321,7 @@ export async function main(
 		store: runtimeStore,
 		activeRoles,
 		credentialsStore,
+		processModeStore,
 		log: adminLog,
 		// "Change ?" (Setup tab, previous-node eeca55e8996b39fc, Info) --
 		// see ../admin/routes.ts's POST /set handler, which logs one Info
@@ -337,12 +369,14 @@ export async function main(
 		})(),
 	);
 
+	const processModeSync = runProcessModeSync(processModeDeps, syncAbort.signal);
+
 	if (roles.includes('DOWNLOADER')) {
 		rolePromises.push(
 			(async () => {
 				downloaderLog.log('DOWNLOADER role starting.');
 				try {
-					await runners.downloader(config, downloaderLog, signal, publishClients, logSink, runtimeStore);
+					await runners.downloader(config, downloaderLog, signal, publishClients, logSink, runtimeStore, halted);
 					downloaderLog.log('DOWNLOADER role stopped.');
 				} catch (err) {
 					downloaderLog.error(`DOWNLOADER role failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
@@ -417,7 +451,7 @@ export async function main(
 						const client = await runners.connectMqtt(broker, label, `${mqttClientIdBase}-${label}`);
 						upstreamClients.push(client);
 					}
-					await runners.subscriber(config, subscriberLog, signal, upstreamClients, publishClients, logSink, runtimeStore);
+					await runners.subscriber(config, subscriberLog, signal, upstreamClients, publishClients, logSink, runtimeStore, subscriberLive);
 					subscriberLog.log('SUBSCRIBER role stopped.');
 				} catch (err) {
 					subscriberLog.error(`SUBSCRIBER role failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
@@ -430,10 +464,13 @@ export async function main(
 	}
 
 	const settled = await Promise.allSettled(rolePromises);
+	syncAbort.abort();
+	await processModeSync;
 
 	httpHandle.stop();
 	await Promise.allSettled(publishClients.map((c) => c.end()));
 	if (credentialsConn) await credentialsConn.quit();
+	await processModeStore.quit();
 
 	// Already logged immediately, per-role, above -- this just decides
 	// the exit code from the same settled results.

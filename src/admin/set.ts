@@ -11,12 +11,17 @@ import { validatePatch, type CredentialOp } from '../config/runtime.ts';
 import type { RuntimeConfigStore, ChangeEntry } from './runtime-store.ts';
 import type { DownloaderStore } from '../downloader/store.ts';
 import { parseCredentials } from '../downloader/credentials.ts';
+import type { ProcessModeStore } from './process-mode.ts';
 
 export interface SetContext {
 	store: RuntimeConfigStore;
 	// Only present on a replica carrying DOWNLOADER -- see ../get.ts's
 	// GetContext doc comment, same reasoning.
 	credentialsStore: DownloaderStore | null;
+	// Instance-wide process-mode (ADR 0014): 'process-mode' is written
+	// here first, then mirrored into the local store. Null only in tests
+	// that don't exercise it; the local store is then the only target.
+	processModeStore?: ProcessModeStore | null;
 	warn: (message: string) => void;
 }
 
@@ -59,6 +64,17 @@ async function applyCredentialsOp(store: DownloaderStore | null, op: CredentialO
 export async function buildSetResponse(body: unknown, activeRoles: ReadonlySet<Role>, ctx: SetContext): Promise<SetResult> {
 	const patch = validatePatch(body, activeRoles);
 	for (const d of patch.deprecated ?? []) ctx.warn(d);
+	const mode = patch.values['process-mode'];
+	if (mode !== undefined && ctx.processModeStore) {
+		try {
+			await ctx.processModeStore.set(mode);
+		} catch (err) {
+			// Not applied locally either: a local-only halt would silently
+			// diverge from the rest of the instance until the next sync.
+			delete patch.values['process-mode'];
+			patch.errors.push(`process-mode: could not be written to Redis: ${err instanceof Error ? err.message : String(err)}`);
+		}
+	}
 	const changes = ctx.store.applyPatch(patch.values);
 
 	if (patch.values.credentials) {

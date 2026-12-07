@@ -57,7 +57,7 @@ Consequences:
 
 ### 2.3 Per-role override
 
-Each structured logger is bound to a role (or to none). The effective level is the per-role override if one is set, otherwise the global level. Process-level loggers (`Config`, `Valid`, `Change ?`, `Main Process`, `Admin Process`, `Heartbeat Process`) have no role and only ever see the global level.
+Each structured logger is bound to a role (or to none). The effective level is the per-role override if one is set, otherwise the global level. Process-level loggers (`Config`, `Valid`, `Change ?`, `Main Process`, `Admin Process`, `Heartbeat Process`, `Process Mode`) have no role and only ever see the global level.
 
 Read and change at runtime (default admin port `8080`; images without `curl` can use `wget`):
 
@@ -305,6 +305,7 @@ Every operational message (start/stop, failures, connectivity) goes through one 
 | `Replayer Process` | `hauler-replayerprocess-*.info.log` | info | REPLAYER start/stop/failure, replay trigger failures, election poll failures | `severity`, `message` |
 | `Heartbeat Process` | `hauler-heartbeatprocess-*.info.log` | info | Heartbeat start/stop/failure, heartbeat write failures | `severity`, `message` |
 | `Admin Process` | `hauler-adminprocess-*.info.log` | info | `ADMIN:` warnings (e.g. a failed credentials operation) | `severity`, `message` |
+| `Process Mode` | `hauler-processmode-*.info.log` | info | Instance `process-mode` changes picked up from Redis, Redis read failures and recovery (ADR 0014) | `severity`, `message` |
 
 - A message with a trailing structured payload carries those fields at top level, so per-message failures group by `data_id` with the rest of the trace.
 - Process loggers pass the role to the gate, but because they are `info` they are never filtered out.
@@ -319,7 +320,7 @@ Cumulative: each column includes everything to its left. "*(role)*" restricts a 
 
 | Role | `info` | adds at `warn` | adds at `debug` |
 |---|---|---|---|
-| Process-level | `config`, `valid`, `change`, `mainprocess`, `adminprocess`, `heartbeatprocess` | – | – |
+| Process-level | `config`, `valid`, `change`, `mainprocess`, `adminprocess`, `heartbeatprocess`, `processmode` | – | – |
 | SUBSCRIBER | `duplicate.info`, `publish.info`, `redis.info`, `subscriberprocess` | `redis.warn` | `received`, `filter`, `decision`, `redis.debug` |
 | DOWNLOADER | `publish.info`, `downloaderprocess` | `publish.warn`, `ack.warn`, `correct`, `requeue`, `update`, `retryfailed`, `pollerror` | `aria`, `outputcomplete`, `outputerror`, `ack.debug`, `fileerror` |
 | CLEANER | `cleanerprocess` | – | `processerrors`, `cleanredis` |
@@ -336,7 +337,8 @@ Process messages are described in §5.6 (logger, file, fields). Representative `
 
 - **Main Process**: `config: <info>` (info) · `config warning: <w>` (warn) · `wis2hauler starting: worker=<w> roles=<r>` · `wis2hauler: HTTP admin server listening on port <p> (worker=<w>)` · `orchestrator: connecting to PUB<n>/GB<n> (<broker>)` · `local-broker PUB<n> (<broker>) unreachable, continuing without it …` (error)
 - **Downloader Process**: `DOWNLOADER role starting.` / `stopped.` / `role failed: <stack>` (error) · `DOWNLOADER: aria2 connected` · `DOWNLOADER: aria2 disconnected` (warn) · `DOWNLOADER: aria2: <websocket error | …>` (warn) · `downloader: poll failed: …` (error) · `downloader: failed processing work-queue entry <id> (<href>, data_id <d>): …` (error, with `data_id`) · `downloader: retry decision failed for <downloader_id> …` (error, with `data_id`) · `DOWNLOADER: post-download processing failed: …` (error) · `DOWNLOADER: could not create work-queue consumer group …` (error)
-- **Subscriber Process**: `[GB<n>] malformed WNM on <topic>: <msg>` (error, with `data_id` when parseable) · `[GB<n>] ingest error on <topic>: <msg>` (error) · `consumer: malformed WNM on stream entry <id> (<topic>)` (error) · `consumer: local-broker publish failed (publish-only outcome …)` (error, with `data_id`) · `consumer: raw-stream trim failed` / `oldest-id check failed` / `XREAD failed` / `failed processing <entry>` (error)
+- **Subscriber Process**: `SUBSCRIBER: GB<n> unsubscribed from <k> subscribe pattern(s) (process-mode halt)` / `subscribed to … (process-mode run)` · `SUBSCRIBER: GB<n> not subscribed (process-mode halt)` (start while halted) · `SUBSCRIBER: GB<n> subscribe|unsubscribe failed, retrying: <msg>` (error) · `[GB<n>] malformed WNM on <topic>: <msg>` (error, with `data_id` when parseable) · `[GB<n>] ingest error on <topic>: <msg>` (error) · `consumer: malformed WNM on stream entry <id> (<topic>)` (error) · `consumer: local-broker publish failed (publish-only outcome …)` (error, with `data_id`) · `consumer: raw-stream trim failed` / `oldest-id check failed` / `XREAD failed` / `failed processing <entry>` (error)
+- **Process Mode**: `process-mode: now '<run|halt>' (instance-wide, from Redis)` · `process-mode: read failed, keeping '<mode>': <msg>` (error, once per outage) · `process-mode: Redis read recovered`
 - **Cleaner / Reporter / Replayer / Heartbeat Process**: `<ROLE>: … loops starting`, `shutdown signalled, closing connections`, `… failed: <msg>` (error), `election poll failed: …` (warn)
 
 Still plain console (stdout/stderr, never in files): the usage error and `config invalid: <path>` (+ `  error:` / `  warning:` lines) printed before the config is loaded, the shutdown-timeout message `shutdown did not complete within …ms -- forcing exit`, and the last-resort fatal handler.

@@ -35,7 +35,8 @@ import { DEFAULT_CACHE_DEADLINE_SECONDS } from '../wis2/cache-deadline.ts';
 export interface ConsumerDeps {
 	store: SubscriberStore;
 	queue: string;
-	override: readonly OverrideRule[] | undefined;
+	/** Static rules, or a getter read for each entry (live runtime `override`, ADR 0015). */
+	override: readonly OverrideRule[] | undefined | (() => readonly OverrideRule[] | undefined);
 	/** subscriber['weight-sources'], as a Map -- see order-links.ts's resolveWeight() for the two default rules. */
 	weightSources: ReadonlyMap<string, number> | undefined;
 	/** subscriber['weight-delay-seconds'] -- the delay-scale parameter for order-links.ts's computeDelaySeconds(). */
@@ -55,16 +56,17 @@ export interface ConsumerDeps {
 	/** Injectable so tests don't have to wait out real stagger delays. */
 	sleep: (ms: number) => Promise<void>;
 	now: () => Date;
+	/** Instance process-mode is 'halt' (ADR 0014): stop reading the raw stream (the trim/health check keeps running). Absent = never halted. */
+	halted?: () => boolean;
 	// orderLinksLog -- REMOVED, 2026-09-20: used to port the original's
 	// "Order links" (Subscriber tab, previous-nodes dd90923f6ece3c99 /
 	// e5adfbc3c92d7b88, Warn) function node, keyed on the static
 	// "priority position" concept the weighted-source redesign
 	// eliminated (see processEntry's matching removal comment). NOT
 	// wired: "Q & S ?" (previous-node 04d1fbc09060ffc3, Debug) -- it
-	// hangs off the process-mode live-pause gate, which (per this port's
-	// own "Ready ?"-gate precedent, see run.ts's header) has never been
-	// built; there's no pause decision anywhere in this file to attach a
-	// log call to.
+	// hangs off the process-mode live-pause gate. That gate exists since
+	// ADR 0014 (deps.halted, checked in runConsumerLoop) but transitions
+	// are logged once by ../admin/process-mode.ts, not per poll here.
 	// NOT a port of anything in flows.json -- added 2026-09-13 at the
 	// maintainer's own prompting ("it still doesn't explain why not using the
 	// logs. That's why debug logs are made"): every OTHER per-stage
@@ -408,7 +410,7 @@ export async function processEntry(entry: RawStreamEntry, deps: ConsumerDeps): P
 	const delaySeconds = computeDelaySeconds(classification, deps.weightDelaySeconds, deps.weightDelayMaxSeconds, deps.random);
 	if (delaySeconds > 0) await deps.sleep(delaySeconds * 1000);
 
-	const overrideResult = evaluateOverride(wnm, entry.topic, deps.override);
+	const overrideResult = evaluateOverride(wnm, entry.topic, typeof deps.override === 'function' ? deps.override() : deps.override);
 	const prepared = prepareMessage(wnm, entry.topic, overrideResult.override);
 	const downloaderId = computeDownloaderId(wnm);
 
@@ -777,6 +779,13 @@ export async function runConsumerLoop(
 			}
 		}
 
+
+		if (deps.halted?.()) {
+			// ADR 0014: no new entries read while halted. Already-dispatched
+			// entries finish; reading resumes from lastId on 'run'.
+			await deps.sleep(pollIntervalMs);
+			continue;
+		}
 
 		if (inFlight >= maxInFlight) {
 			// Backpressure only -- see this function's own doc comment.

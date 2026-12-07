@@ -45,6 +45,14 @@ describe('buildGetResponse', () => {
 		expect(result.status).toBe(403);
 	});
 
+	test('?key=override: returns the runtime rules (live since ADR 0015)', async () => {
+		const store = new RuntimeConfigStore(config);
+		store.applyPatch({ override: [{ 'max-length': 1000 }] });
+		const result = await buildGetResponse(GET_FIELDS, new Set<Role>(['SUBSCRIBER']), { config, store, credentialsStore: null, warn: () => {} }, 'override');
+		expect(result.status).toBe(200);
+		expect(result.body).toEqual({ override: [{ 'max-length': 1000 }] });
+	});
+
 	test('?key=bogus: 400 unknown key', async () => {
 		const { activeRoles, ctx: c } = ctx();
 		const result = await buildGetResponse(GET_FIELDS, activeRoles, c, 'bogus');

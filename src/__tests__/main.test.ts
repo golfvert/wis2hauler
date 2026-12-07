@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { parseCli, CliUsageError, main, type RoleRunners } from '../main.ts';
+import type { ProcessModeStore } from '../admin/process-mode.ts';
+import type { ProcessMode } from '../config/runtime.ts';
 import type { Config } from '../config/schema.ts';
 import type { HttpRouter } from '../http/router.ts';
 import type { RuntimeConfigStore } from '../admin/runtime-store.ts';
@@ -40,10 +42,24 @@ function fakeLog() {
 function fakeMqttLike(): MqttLike {
 	return {
 		subscribe: async () => {},
+		unsubscribe: async () => {},
 		onMessage: () => {},
 		publish: async () => {},
 		end: async () => {},
 	};
+}
+
+// In-memory instance process-mode store (ADR 0014) -- no Redis.
+function fakeProcessModeStore(initial: ProcessMode | null = null): ProcessModeStore & { value: ProcessMode | null } {
+	const store = {
+		value: initial,
+		get: async () => store.value,
+		set: async (mode: ProcessMode) => {
+			store.value = mode;
+		},
+		quit: async () => {},
+	};
+	return store;
 }
 
 // A fake RoleRunners for tests: real MQTT/Redis/aria2/HTTP wiring
@@ -85,6 +101,7 @@ function fakeRunners() {
 		},
 		connectMqtt: async () => fakeMqttLike(),
 		connectMqttBestEffort: async () => fakeMqttLike(),
+		processModeStore: () => fakeProcessModeStore(),
 	};
 	return { runners, subscriberCalls, downloaderCalls, cleanerCalls, reporterCalls, replayerCalls, heartbeatCalls };
 }
@@ -186,6 +203,7 @@ describe('main', () => {
 			heartbeat: async () => {},
 			connectMqtt: async () => fakeMqttLike(),
 			connectMqttBestEffort: async () => fakeMqttLike(),
+		processModeStore: () => fakeProcessModeStore(),
 		};
 
 		const donePromise = main([validConfig], log, runners, undefined, sink);
@@ -222,6 +240,7 @@ describe('main', () => {
 			heartbeat: async () => {},
 			connectMqtt: async () => fakeMqttLike(),
 			connectMqttBestEffort: async () => fakeMqttLike(),
+		processModeStore: () => fakeProcessModeStore(),
 		};
 		const code = await main([validConfig], log, runners, undefined, sink);
 		expect(code).toBe(1);
@@ -254,6 +273,7 @@ describe('main', () => {
 			heartbeat: async () => {},
 			connectMqtt: async () => fakeMqttLike(),
 			connectMqttBestEffort: async () => fakeMqttLike(),
+		processModeStore: () => fakeProcessModeStore(),
 		};
 
 		const donePromise = main([cleanerOnlyConfig], log, runners, undefined, sink);
@@ -286,5 +306,21 @@ describe('main', () => {
 		releaseCleaner();
 		const code = await donePromise;
 		expect(code).toBe(0);
+	});
+
+	test('process-mode stored as halt in Redis reaches SUBSCRIBER/DOWNLOADER before they start (ADR 0014)', async () => {
+		const { log, sink } = fakeLog();
+		const { runners } = fakeRunners();
+		const seen: Record<string, boolean | undefined> = {};
+		runners.processModeStore = () => fakeProcessModeStore('halt');
+		runners.subscriber = async (_c, _l, _s, _u, _p, _sink, _gate, live) => {
+			seen.subscriber = live?.halted();
+		};
+		runners.downloader = async (_c, _l, _s, _p, _sink, _gate, halted) => {
+			seen.downloader = halted?.();
+		};
+		const code = await main([validConfig], log, runners, undefined, sink);
+		expect(code).toBe(0);
+		expect(seen).toEqual({ subscriber: true, downloader: true });
 	});
 });

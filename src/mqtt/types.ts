@@ -3,7 +3,9 @@
 // be unit tested against a fake in-memory broker instead of a live
 // one — same reasoning as subscriber/store.ts's SubscriberStore.
 export interface MqttLike {
-	subscribe(topics: readonly string[]): Promise<void>;
+	/** qos: subscriber.mqtt.qos; the wrapper defaults to DEFAULT_SUBSCRIBE_QOS when omitted. */
+	subscribe(topics: readonly string[], qos?: 0 | 1 | 2): Promise<void>;
+	unsubscribe(topics: readonly string[]): Promise<void>;
 	onMessage(handler: (topic: string, payload: Buffer) => void): void;
 	publish(topic: string, payload: string): Promise<void>;
 	end(): Promise<void>;

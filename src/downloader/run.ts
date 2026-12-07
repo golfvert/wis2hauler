@@ -59,6 +59,7 @@ export async function runDownloader(
 	publishClients: MqttLike[],
 	logSink?: LogSink,
 	gate?: LevelGate,
+	halted?: () => boolean,
 ): Promise<void> {
 	const dl = config.downloader;
 	if (!dl) throw new Error('runDownloader called without a downloader: config section (global.roles includes DOWNLOADER but validation should have caught this)');
@@ -318,7 +319,7 @@ export async function runDownloader(
 
 
 	log.log('DOWNLOADER: consumer + cleaner-ipc loops starting');
-	await Promise.allSettled([runConsumerLoop(consumerDeps, signal, defaultSleep), runCleanerIpcLoop(cleanerIpc, signal)]);
+	await Promise.allSettled([runConsumerLoop(consumerDeps, signal, defaultSleep, undefined, halted), runCleanerIpcLoop(cleanerIpc, signal)]);
 	log.log('DOWNLOADER: shutdown signalled, closing connections');
 
 	clearInterval(credentialsTimer);

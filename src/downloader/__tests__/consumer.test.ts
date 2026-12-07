@@ -70,6 +70,7 @@ function makeMqttClient(): { client: MqttLike; published: { topic: string; paylo
 	const published: { topic: string; payload: string }[] = [];
 	const client: MqttLike = {
 		subscribe: async () => {},
+		unsubscribe: async () => {},
 		onMessage: () => {},
 		publish: async (topic: string, payload: string) => {
 			published.push({ topic, payload });
@@ -500,5 +501,34 @@ describe('runConsumerLoop', () => {
 		);
 
 		expect(ticks).toBe(3);
+	});
+
+	test('halted: no work-queue poll while halted', async () => {
+		const store = new FakeDownloaderStore();
+		let lengthCalls = 0;
+		const original = store.getQueueLength.bind(store);
+		store.getQueueLength = async (q: string) => {
+			lengthCalls++;
+			return original(q);
+		};
+		const deps = makeDeps(store);
+		let ticks = 0;
+		let halted = true;
+		const controller = new AbortController();
+
+		await runConsumerLoop(
+			deps,
+			controller.signal,
+			async () => {
+				ticks += 1;
+				if (ticks === 2) halted = false;
+				if (ticks >= 4) controller.abort();
+			},
+			0,
+			() => halted,
+		);
+
+		// ticks 1-2 halted (no poll), then two polls after run.
+		expect(lengthCalls).toBe(2);
 	});
 });

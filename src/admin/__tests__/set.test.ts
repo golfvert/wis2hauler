@@ -116,4 +116,31 @@ describe('buildSetResponse — deprecated whitelist/blacklist keys (ADR 0012)', 
 		expect(warnings).toEqual(["whitelist: deprecated, use 'subscribe'."]);
 		expect(store.getSubscribe()).toEqual(['cache/a/wis2/#']);
 	});
+
+	test('process-mode is written to the instance store, then applied locally', async () => {
+		const { store, credentialsStore, activeRoles, warn } = setup();
+		const written: string[] = [];
+		const processModeStore = { get: async () => null, set: async (m: 'run' | 'halt') => void written.push(m), quit: async () => {} };
+		const result = await buildSetResponse({ 'process-mode': 'halt' }, activeRoles, { store, credentialsStore, processModeStore, warn });
+		expect(result.status).toBe(200);
+		expect(written).toEqual(['halt']);
+		expect(store.getProcessMode()).toBe('halt');
+		expect(result.body.changes['process-mode']).toEqual({ value: 'halt', changed: true });
+	});
+
+	test('process-mode: Redis write failure -> error, not applied locally, other keys still applied', async () => {
+		const { store, credentialsStore, activeRoles, warn } = setup();
+		const processModeStore = {
+			get: async () => null,
+			set: async () => {
+				throw new Error('READONLY');
+			},
+			quit: async () => {},
+		};
+		const result = await buildSetResponse({ 'process-mode': 'halt', 'log-level': 'debug' }, activeRoles, { store, credentialsStore, processModeStore, warn });
+		expect(store.getProcessMode()).toBe('run');
+		expect(result.body.changes['process-mode']).toBeUndefined();
+		expect(result.body.changes['log-level']).toEqual({ value: 'debug', changed: true });
+		expect(result.body.errors).toEqual(['process-mode: could not be written to Redis: READONLY']);
+	});
 });

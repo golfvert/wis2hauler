@@ -63,9 +63,11 @@ export interface IngestDeps {
 	store: SubscriberStore;
 	queue: string;
 	/** The connection's effective exclude list -- the configured exclude list plus RECOMMENDED_TOPIC_EXCLUDE_RULE (global-cache mode on) or ORIGIN_CORE_EXCLUDE_RULE/ORIGIN_METADATA_EXCLUDE_RULE (global-cache mode off), identically for GB1 and GB2 -- see run.ts's single effectiveExclude. */
-	exclude: readonly string[];
+	exclude: readonly string[] | (() => readonly string[]);
 	/** e.g. "GB1" / "GB2" -- for log/debug lines only. */
 	sourceLabel: string;
+	/** Instance process-mode is 'halt' (ADR 0014): drop the message before any work. Absent = never halted. */
+	halted?: () => boolean;
 	/** GB2's fixed 2s per-message delay in the original; 0 for GB1. Applied before rbe/exclude list/dedup, independently per message (not serialized). */
 	preDelayMs: number;
 	sleep: (ms: number) => Promise<void>;
@@ -214,10 +216,12 @@ export interface IngestStats {
 	duplicate: number;
 	malformed: number;
 	ingested: number;
+	/** Dropped on arrival because process-mode was 'halt' (ADR 0014). */
+	halted: number;
 }
 
 export function createIngestStats(): IngestStats {
-	return { received: 0, unchanged: 0, excluded: 0, duplicate: 0, malformed: 0, ingested: 0 };
+	return { received: 0, unchanged: 0, excluded: 0, duplicate: 0, malformed: 0, ingested: 0, halted: 0 };
 }
 
 export const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -302,6 +306,14 @@ export function createIngestHandler(deps: IngestDeps, stats: IngestStats): (topi
 	};
 
 	return async (topic: string, payload: Buffer) => {
+		// Instance halted (ADR 0014): drop before any parse, log or
+		// Redis write. Safety net only: on halt, subscription-gate.ts
+		// unsubscribes GB1/GB2, so this catches just the messages already
+		// in flight before the broker acks the UNSUBSCRIBE.
+		if (deps.halted?.()) {
+			stats.halted++;
+			return;
+		}
 		// `raw` hoisted up here (2026-09-20, NOT a port) -- it used to be
 		// computed further down, after the pre-delay/stats bump, purely
 		// because nothing above it needed it yet. Buffer#toString('utf8')
@@ -381,7 +393,7 @@ export function createIngestHandler(deps: IngestDeps, stats: IngestStats): (topi
 		}
 
 		const normalisedTopic = stripReplayPrefix(topic);
-		if (isExcluded(normalisedTopic, deps.exclude)) {
+		if (isExcluded(normalisedTopic, typeof deps.exclude === 'function' ? deps.exclude() : deps.exclude)) {
 			stats.excluded++;
 			const filterLogWantsIt = deps.filterLog !== undefined && (deps.filterLog.debugEnabled?.() ?? true);
 			if (filterLogWantsIt) {

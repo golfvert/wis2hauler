@@ -123,6 +123,12 @@ export const workerCommandStreamKey = (worker: string): string => worker;
 // stale (>60s) entries. One shared hash, not role-scoped.
 export const electionHashKey = (): string => 'wis2gc:configuration';
 
+// Instance-wide process-mode ('run' | 'halt'), ADR 0014 step 1. One plain
+// string key per instance Redis: POST /set process-mode on any replica
+// writes it, every replica polls it (../admin/process-mode.ts). Absent
+// means 'run'.
+export const processModeKey = (): string => 'wis2gc:process-mode';
+
 // "Schedule" (657fefb1a3a5afae): ZADD target for a file's scheduled
 // local-disk deletion time, scored by the millis deadline.
 export const cleanerPendingKey = (): string => 'wis2gc:cleaner:pending';

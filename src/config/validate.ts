@@ -205,6 +205,9 @@ export function validateConfig(input: unknown): ValidationResult {
 			if (m['global-replay'] !== undefined && m['global-replay'] !== null && isString(m['global-replay'])) {
 				infos.push(`subscriber.mqtt.global-replay: ${m['global-replay'] as string}`);
 			}
+			if (m.qos !== undefined && m.qos !== 0 && m.qos !== 1 && m.qos !== 2) {
+				errors.push(`subscriber.mqtt.qos: must be 0, 1 or 2 (got ${JSON.stringify(m.qos)})`);
+			}
 		}
 	}
 

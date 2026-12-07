@@ -312,3 +312,22 @@ describe('validateConfig — deprecated whitelist/blacklist keys (ADR 0012)', ()
 		expect(result.errors.some((e) => e.startsWith('subscriber.mqtt.subscribe'))).toBe(true);
 	});
 });
+
+describe('validateConfig — subscriber.mqtt.qos', () => {
+	for (const qos of [0, 1, 2]) {
+		test(`qos ${qos} is accepted`, () => {
+			const cfg = parseYaml(validYaml) as Record<string, any>;
+			cfg.subscriber.mqtt.qos = qos;
+			expect(validateConfig(cfg).valid).toBe(true);
+		});
+	}
+	for (const qos of [3, -1, 1.5, '1']) {
+		test(`qos ${JSON.stringify(qos)} is rejected`, () => {
+			const cfg = parseYaml(validYaml) as Record<string, any>;
+			cfg.subscriber.mqtt.qos = qos;
+			const result = validateConfig(cfg);
+			expect(result.valid).toBe(false);
+			expect(result.errors).toContain(`subscriber.mqtt.qos: must be 0, 1 or 2 (got ${JSON.stringify(qos)})`);
+		});
+	}
+});

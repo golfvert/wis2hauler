@@ -10,10 +10,13 @@
 // confirmed by tracing "Updates"' second output (the "Change ?"/
 // "Action ?" switch) and finding no wis2gc:configuration persistence
 // or keyspace-notification broadcast for log-level/exclude list/
-// override at all (see ../config/runtime.ts's header for the full
-// per-key breakdown of what DOES have a live side effect: process-mode,
-// subscribe list, credentials -- the other four are storage-only, here and
-// in the original alike).
+// override at all.
+//
+// What is live (2026-12-06): log-level/log-level-role (every logger reads
+// the gate), subscribe/exclude/override (SUBSCRIBER reads them through
+// the *View() accessors, ADR 0015), process-mode (mirrored from Redis,
+// instance-wide, ADR 0014). credentials is not held here (Redis).
+// global-replay is still storage-only.
 import type { Config, OverrideRule, Role } from '../config/schema.ts';
 import type { ProcessMode, LogLevel, ValidatedPatch } from '../config/runtime.ts';
 import type { LevelGate } from '../logging/logger.ts';
@@ -100,6 +103,21 @@ export class RuntimeConfigStore implements LevelGate {
 
 	getOverride(): OverrideRule[] {
 		return [...this.state.override];
+	}
+
+	// Non-copying reads for SUBSCRIBER's hot path (ADR 0015). applyPatch
+	// always REPLACES these arrays, never mutates them, so a caller can
+	// memoize on identity: a new reference means a /set changed it.
+	subscribeView(): readonly string[] {
+		return this.state.subscribe;
+	}
+
+	excludeView(): readonly string[] {
+		return this.state.exclude;
+	}
+
+	overrideView(): readonly OverrideRule[] {
+		return this.state.override;
 	}
 
 	getGlobalReplay(): string | null {
