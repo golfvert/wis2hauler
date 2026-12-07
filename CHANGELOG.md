@@ -20,6 +20,7 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 - `deployment.md`: run Redis with persistence and without `allkeys-*` eviction (now also keeps the replay-id stable).
 
 ### Docs
+- ADR 0017 (proposed): replay the failover gap when the ARBITER backup takes over (`arbiter.takeover-replay`).
 - Example compose files and `docs/deployment.md` use `ghcr.io/golfvert/wis2hauler:2026.12.1`.
 
 ## [2026.12.1] - 2026-12-07
