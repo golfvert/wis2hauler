@@ -119,30 +119,3 @@ systemctl --user restart 'wis2hauler@*'
 units: `~/config/<name>/` with a different `global.worker`, `http-port`
 and aria2 `rpc-listen-port`, then `systemctl --user enable --now
 aria2@<name> wis2hauler@<name>`. Later examples will cover this.
-
-## What was tested
-
-On 2026-12-08, in a Debian 13 container running systemd as PID 1 (arm64,
-not a real host), starting from a fresh container: step 00, step 01, then
-the commands of this README as written.
-
-- The setup commands left no `CHANGE_ME` behind, and both units started.
-- With the INMET broker removed (see below), SUBSCRIBER connected to
-  `globalbroker.meteo.fr` and subscribed, and 21 files from the JMA topic
-  landed in `~/downloads/worker/`, named by topic, within about 30 seconds.
-- Logs were written to `~/logs/worker/`; `/metrics` answered.
-- After a restart of the container with nobody logged in, Valkey, aria2
-  and wis2hauler all came back, and `/metrics` answered.
-
-**INMET broker:** `globalbroker.inmet.gov.br`'s TLS certificate expired on
-2026-12-08 at 10:35 UTC, just before the test. With release 2026.12.2, the
-SUBSCRIBER role then stopped at startup ("certificate has expired") and
-nothing was downloaded, although the other broker was fine; the test was
-finished without INMET. Fixed since (ADR 0018): the expired broker is
-logged once and retried, and the other one keeps working.
-
-Not tested: a real host, the RHEL family (the units and steps are the
-same, but this example wasn't run there), x64, the download counters in
-`/metrics` (the endpoint answered, but the two download counters hadn't
-reported values when checked), CLEANER's deletion after 10 minutes, and an
-upgrade.
