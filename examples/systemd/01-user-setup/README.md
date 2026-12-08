@@ -84,13 +84,11 @@ One Valkey per host, shared by all workers on it.
 
 ```bash
 cp packaging/systemd/valkey.conf ~/config/valkey/valkey.conf
-chmod 600 ~/config/valkey/valkey.conf
 ```
 
-Edit `~/config/valkey/valkey.conf`:
+It listens on `127.0.0.1` only, without a password, so only processes on
+this host can reach it. Edit `~/config/valkey/valkey.conf` if needed:
 
-- `requirepass`: a real password. Every worker's `global.redis.password`
-  must use the same one.
 - `maxmemory`: sized for your queues. wis2hauler's data must not be
   evicted, hence `maxmemory-policy noeviction`.
 - Persistence is off (`save ""`, `appendonly no`), as in Docker example 01.
@@ -101,7 +99,7 @@ Then:
 ```bash
 systemctl --user enable --now valkey
 systemctl --user status valkey
-valkey-cli -a '<password>' ping      # PONG
+valkey-cli ping      # PONG
 ```
 
 If it fails, `journalctl --user -u valkey` shows why; a missing or

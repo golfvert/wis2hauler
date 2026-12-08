@@ -30,7 +30,7 @@ systemd instance name and its directory name everywhere:
 
 | | Docker 01 | systemd 02 |
 |---|---|---|
-| Valkey | `valkey:6379`, no password | `127.0.0.1:6379`, password from step 01 |
+| Valkey | `valkey:6379`, no password | `127.0.0.1:6379`, no password (local only) |
 | aria2 RPC | `ws://aria2:6800/jsonrpc`, secret `secret` | `ws://127.0.0.1:6800/jsonrpc`, random secret |
 | `aria-download` | `/downloads` (inside the container) | `$HOME/downloads/worker`, written out in full |
 | Logs | `log.to: stdout` (`docker logs`) | `log.to: file`, in `~/logs/worker/` |
@@ -53,13 +53,11 @@ cp packaging/systemd/aria2.conf ~/config/worker/aria2.conf
 chmod 600 ~/config/worker/configuration.yml ~/config/worker/aria2.conf
 ```
 
-Fill in your home directory, the Valkey password set in step 01, and a new
-aria2 secret, used on both sides:
+Fill in your home directory, and a new aria2 secret, used on both sides:
 
 ```bash
-VALKEY_PASSWORD=$(sed -n 's/^requirepass //p' ~/config/valkey/valkey.conf)
 ARIA_SECRET=$(openssl rand -hex 16)
-sed -i -e "s#/home/wis2#$HOME#" -e "s#CHANGE_ME_VALKEY#$VALKEY_PASSWORD#" -e "s#CHANGE_ME_ARIA#$ARIA_SECRET#" ~/config/worker/configuration.yml
+sed -i -e "s#/home/wis2#$HOME#" -e "s#CHANGE_ME_ARIA#$ARIA_SECRET#" ~/config/worker/configuration.yml
 sed -i "s#^rpc-secret=CHANGE_ME#rpc-secret=$ARIA_SECRET#" ~/config/worker/aria2.conf
 grep -n CHANGE_ME ~/config/worker/configuration.yml ~/config/worker/aria2.conf   # no output
 ```

@@ -1,7 +1,7 @@
 # Docker example 01 (docker/01-single-node) as a systemd install.
 # Goes to ~/config/worker/configuration.yml, chmod 600. The README's
-# setup commands replace /home/wis2 with your $HOME and fill in the
-# Valkey password and the aria2 secret; nothing else needs editing to run it.
+# setup commands replace /home/wis2 with your $HOME and fill in the aria2
+# secret; nothing else needs editing to run it.
 global:
   roles: SUBSCRIBER,DOWNLOADER,CLEANER,REPORTER
   # Also the systemd instance name: wis2hauler@worker, aria2@worker,
@@ -12,8 +12,6 @@ global:
     mode: "single"
     nodes:
       - "127.0.0.1:6379"
-    # requirepass from ~/config/valkey/valkey.conf
-    password: CHANGE_ME_VALKEY
   log:
     level: info
     to: file

@@ -6,6 +6,9 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 
 ## [Unreleased]
 
+### Changed
+- **systemd install: Valkey without a password.** `packaging/systemd/valkey.conf` no longer sets `requirepass`; Valkey listens on 127.0.0.1 only. The systemd example configurations drop `global.redis.password` and the READMEs drop the password steps. Existing installs from 2026.12.3 keep working as they are; to switch, remove `requirepass` from `~/config/valkey/valkey.conf` and `password:` from each worker's configuration, then restart.
+
 ### Docs
 - `docs/deployment.md` "Running without Docker" points to the systemd examples (`examples/systemd/`, `packaging/systemd/`) instead of a sample system unit in `/opt` and `/etc`; the binary, `geoip-data`, absolute `aria-download` and `TZ=UTC` notes stay for other supervisors.
 - Example compose files and `docs/deployment.md` use `ghcr.io/golfvert/wis2hauler:2026.12.3`; `examples/systemd/01-user-setup` installs release 2026.12.3.
