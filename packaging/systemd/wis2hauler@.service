@@ -1,0 +1,25 @@
+# One wis2hauler worker, as a systemd USER unit. The instance name (%i)
+# is the worker's global.worker; its config is
+# ~/config/<worker>/configuration.yml. Install: copy to
+# ~/.config/systemd/user/, then
+#   systemctl --user enable --now wis2hauler@<worker>
+# For a worker with DOWNLOADER, enable aria2@<worker> as well.
+
+[Unit]
+Description=wis2hauler worker %i (user unit)
+# Ordering only: a worker without DOWNLOADER needs no aria2, and units
+# that aren't enabled are simply ignored here.
+After=valkey.service aria2@%i.service
+
+[Service]
+WorkingDirectory=%h
+# Hourly log file buckets follow the process's local time (docs/logging.md).
+Environment=TZ=UTC
+ExecStart=%h/bin/current/wis2hauler %h/config/%i/configuration.yml
+Restart=on-failure
+RestartSec=5
+# wis2hauler forces its own exit 10 s after SIGTERM.
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

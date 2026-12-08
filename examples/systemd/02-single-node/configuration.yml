@@ -1,0 +1,50 @@
+# Docker example 01 (docker/01-single-node) as a systemd install.
+# Goes to ~/config/worker/configuration.yml, chmod 600. The README's
+# setup commands replace /home/wis2 with your $HOME and fill in the
+# Valkey password and the aria2 secret; nothing else needs editing to run it.
+global:
+  roles: SUBSCRIBER,DOWNLOADER,CLEANER,REPORTER
+  # Also the systemd instance name: wis2hauler@worker, aria2@worker,
+  # ~/config/worker/, ~/downloads/worker/, ~/logs/worker/.
+  worker: worker
+  queue: queue
+  redis:
+    mode: "single"
+    nodes:
+      - "127.0.0.1:6379"
+    # requirepass from ~/config/valkey/valkey.conf
+    password: CHANGE_ME_VALKEY
+  log:
+    level: info
+    to: file
+    # Relative to the unit's working directory, the user's $HOME.
+    dir: "logs/worker"
+  http-port: 8080
+  centre-id: "my-cache" # the "centre" name in the metrics at http://<host>:8080/metrics
+  global-cache: false
+
+subscriber:
+  global-broker:
+    - broker: mqtts://globalbroker.meteo.fr
+      username: everyone
+      password: everyone
+    - broker: mqtts://globalbroker.inmet.gov.br
+      username: everyone
+      password: everyone
+  mqtt:
+    subscribe: [ "cache/a/wis2/jp-jma-gts-to-wis2/#" ]
+    exclude: [ "+/+/+/+/+/+/+/experimental/#" ]
+
+downloader:
+  # rpc-secret from ~/config/worker/aria2.conf
+  aria-secret: CHANGE_ME_ARIA
+  # rpc-listen-port from ~/config/worker/aria2.conf
+  aria-url: ws://127.0.0.1:6800/jsonrpc
+  aria-inqueue: 200
+  # Must be exactly aria2's download directory, as an absolute path:
+  # aria2@worker downloads into ~/downloads/worker.
+  aria-download: /home/wis2/downloads/worker
+  rename-to: "topic"
+
+cleaner:
+  keep-in-cache: 600  # seconds a file stays before it is deleted

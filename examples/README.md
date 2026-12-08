@@ -6,10 +6,11 @@ run:
 - **[`docker/`](docker/)**: each example is a self-contained Docker
   Compose stack (wis2hauler + aria2 + a Redis-compatible store, plus
   whatever else that example adds).
-- **`systemd/`** *(planned)*: the same programs run directly on a
-  Debian/Ubuntu host under systemd, without Docker.
+- **[`systemd/`](systemd/)**: the same programs run directly on a
+  Debian/Ubuntu host as systemd user units, without Docker. Starts with a
+  `00-host-preparation-*` for your distribution, then `01-user-setup`; the unit files are in [`packaging/systemd/`](../packaging/systemd/).
 
-Inside each directory the examples are numbered from `01`, ordered from
+Inside each directory the examples are numbered from `01` (`systemd/` starts with `00` and `01`, the host and user setup), ordered from
 the simplest possible setup to a fully redundant, horizontally-scaled
 architecture. Each has its own `configuration.yml` and a README
 explaining what it demonstrates, what's different from the previous
@@ -61,4 +62,20 @@ introduced by earlier ones.
    roles (CLEANER/REPORTER/REPLAYER) participating in leader election
    across replicas.
 
-This list is updated as each example is built.
+## systemd examples (`systemd/`)
+
+0. **Prepare the host**, once, as root, for your distribution:
+   [`00-host-preparation-debian`](systemd/00-host-preparation-debian/)
+   (Debian, Ubuntu) or
+   [`00-host-preparation-rhel`](systemd/00-host-preparation-rhel/)
+   (RHEL, Rocky, AlmaLinux, Fedora): aria2 and Valkey from the
+   distribution, the packaged Valkey service off, and one ordinary user
+   whose systemd user units start at boot (linger).
+1. **[`01-user-setup`](systemd/01-user-setup/)**: as that user, the same
+   on every distribution: the `$HOME` layout, the wis2hauler binary, the
+   unit files, and Valkey running as a user unit.
+2. **[`02-single-node`](systemd/02-single-node/)**: Docker example 01 as
+   a systemd install, one worker (`wis2hauler@worker`, `aria2@worker`) on
+   a host set up by 00 and 01. Download only, nothing republished.
+
+These lists are updated as each example is built.

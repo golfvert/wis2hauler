@@ -1,0 +1,20 @@
+# aria2 for one wis2hauler worker, as a systemd USER unit. The instance
+# name (%i) is the worker's global.worker, so aria2@<worker> pairs 1:1
+# with wis2hauler@<worker> (ADR 0007). Only for workers with DOWNLOADER.
+# Install: copy to ~/.config/systemd/user/, then
+#   systemctl --user enable --now aria2@<worker>
+
+[Unit]
+Description=aria2 for wis2hauler worker %i (user unit)
+Before=wis2hauler@%i.service
+
+[Service]
+ExecStartPre=/usr/bin/mkdir -p %h/downloads/%i %h/logs/%i
+# dir and log are given here, so aria2.conf holds no user-specific path.
+# The log is kept out of downloads/, which is the directory served.
+ExecStart=/usr/bin/aria2c --conf-path=%h/config/%i/aria2.conf --dir=%h/downloads/%i --log=%h/logs/%i/aria2.log
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

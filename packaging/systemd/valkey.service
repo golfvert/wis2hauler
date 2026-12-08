@@ -1,0 +1,22 @@
+# Valkey for wis2hauler, as a systemd USER unit (one per host, shared by
+# all workers). Install: copy to ~/.config/systemd/user/, then
+#   systemctl --user daemon-reload && systemctl --user enable --now valkey
+# Runs the apt-installed valkey-server with a config and data in $HOME;
+# the packaged valkey-server.service must stay disabled.
+# See examples/systemd/00-host-preparation-debian or -rhel.
+
+[Unit]
+Description=Valkey for wis2hauler (user unit)
+
+[Service]
+Type=notify
+ExecStartPre=/usr/bin/mkdir -p %h/valkey/data %h/logs/valkey
+# dir and logfile are given here, so valkey.conf holds no user-specific
+# path (%h is the user's home; Valkey itself does not expand $HOME).
+ExecStart=/usr/bin/valkey-server %h/config/valkey/valkey.conf --dir %h/valkey/data --logfile %h/logs/valkey/valkey.log
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

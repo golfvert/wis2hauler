@@ -13,6 +13,9 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 - **Expired Global Broker certificate drops the connection** (ADR 0018): an invalid certificate still allows no connection, and an open `mqtts://` connection is now dropped within a minute of its certificate (or one in its chain) expiring, then retried like any outage. Not with `verifycert: false`, not for `wss://` brokers.
 - **One Global Broker is enough**, with a config warning (`subscriber.global-broker: only one Global Broker (GB1) defined — no redundancy ...`).
 
+### Added
+- **systemd install, part 1:** `packaging/systemd/` (user units `valkey.service`, `aria2@.service`, `wis2hauler@.service`, templates `valkey.conf`, `aria2.conf`) and the first systemd examples: host preparation as root, one per distribution family (`examples/systemd/00-host-preparation-debian` for Debian/Ubuntu with apt, `00-host-preparation-rhel` for RHEL/Rocky/AlmaLinux/Fedora with dnf and EPEL), then `01-user-setup`, the same everywhere (`$HOME` layout, binary, unit files, Valkey as a user unit), and `02-single-node` (Docker example 01 as one systemd worker; tested end to end with real WIS2 traffic in a Debian 13 container). aria2 and Valkey from the distribution only, user units with linger, everything in `$HOME`. Tested in Debian 13 and AlmaLinux 10 systemd containers, not yet on a real host.
+
 ### Removed
 - **Tracer** (`Tracer/`, the `wis2hauler-tracer` log-tracing CLI): not usable, removed from the repository and from the release workflow (no more `tracer-*` releases). `docs/logging.md` no longer refers to it. Existing `tracer-*` releases on GitHub are left as they are.
 
