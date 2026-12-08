@@ -132,24 +132,3 @@ If it's running, linger works and the host is ready for
 Logs: Valkey writes `~/logs/valkey/valkey.log`. What a unit prints before
 its own logging starts, such as a startup error, is in
 `journalctl --user -u valkey`.
-
-## What was tested
-
-On 2026-12-08, in two containers running systemd as PID 1 (arm64, not real
-hosts), each prepared with its step 00:
-
-- **Debian 13:** layout, binary and `geoip-data` install from the 2026.12.2
-  release (`linux-arm64`), the three unit files (`systemd-analyze --user
-  verify` clean), Valkey as a user unit (`PONG`, data and log in `$HOME`),
-  and Valkey back after a restart with nobody logged in.
-- **AlmaLinux 10.3:** the same files, unchanged, with the same results. The
-  user units were driven with `systemctl --user -M wis2@` because of a
-  quirk of the test container (see that 00's "What was tested").
-- On both, `aria2@.service` with `packaging/systemd/aria2.conf`: a download
-  through RPC landed in `~/downloads/<worker>/`, the log in
-  `~/logs/<worker>/`, and RPC answered on 127.0.0.1 only.
-
-Not tested: a real host or VM, x64, and logging in over ssh or
-`machinectl shell`. `wis2hauler@.service` was verified but not run: it
-needs a worker configuration; it was run in
-[`02-single-node`](../02-single-node/).

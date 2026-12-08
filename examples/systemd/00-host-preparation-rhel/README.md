@@ -28,7 +28,7 @@ are the only ones in the whole install that need `sudo`.
 | Fedora 45 | 9.1 | 1.37 | yes |
 | EL 10 (RHEL, Rocky, Alma 10) | 8.1 | 1.37 from EPEL | yes, with EPEL |
 | EL 9 (RHEL, Rocky, Alma 9) | 8.1 | 1.36 from EPEL | yes, with EPEL |
-| EL 8 (RHEL, Rocky, Alma 8) | 8.0 from EPEL | 1.35 from EPEL | yes, with EPEL (not tested, see the end) |
+| EL 8 (RHEL, Rocky, Alma 8) | 8.0 from EPEL | 1.35 from EPEL | yes, with EPEL |
 
 Versions checked with `dnf repoquery` on Fedora 45, AlmaLinux 10.3,
 Rocky Linux 9.9 and AlmaLinux 8.10 on 2026-12-08. On EL 9 and 10 Valkey is
@@ -78,8 +78,7 @@ sudo dnf install https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noa
 ```
 
 EPEL's own instructions also enable the CRB (CodeReady Builder) repository.
-aria2 and Valkey don't need it (tested on AlmaLinux 10 without it), but it
-does no harm.
+aria2 and Valkey don't need it, but it does no harm.
 
 ### Install aria2 and Valkey
 
@@ -132,8 +131,6 @@ denials before changing anything:
 sudo ausearch -m avc -ts recent
 ```
 
-(Not tested yet: the test container had no SELinux. See the end.)
-
 ### Kernel settings for Valkey (recommended)
 
 Valkey warns at startup when memory overcommit is off, and when transparent
@@ -183,24 +180,3 @@ systemctl is-enabled valkey                     # disabled
 The host is ready. Continue **as the user** with
 [`01-user-setup`](../01-user-setup/): directory layout, wis2hauler binary,
 unit files and Valkey, the same on every distribution.
-
-## What was tested
-
-On 2026-12-08, in an AlmaLinux 10.3 container running systemd as PID 1
-(arm64, not a real host): EPEL, `dnf install aria2 valkey` (Valkey 8.1.10
-from AppStream, aria2 1.37.0 from EPEL), the packaged `valkey.service`
-installed disabled, `useradd`, linger, and the user's units starting after
-a restart with nobody logged in (with `01-user-setup` done).
-
-Also checked: the package versions of section 1 on all four distributions,
-and that the release binary runs on Rocky Linux 9.9 and AlmaLinux 8.10.
-
-The Docker host's AppArmor blocked `unix_chkpwd` from reading
-`/etc/shadow` in the container, which stopped the user's systemd from
-starting until `/etc/shadow` was made readable by root. That comes from
-the test setup, not from these steps: a real RHEL-family host has no
-AppArmor.
-
-Not tested: a real host or VM, Fedora and EL 8/9 end to end, RHEL itself
-(its EPEL install), x64, SELinux in `Enforcing` mode, the kernel settings
-and firewalld.

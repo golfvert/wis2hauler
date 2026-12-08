@@ -145,14 +145,3 @@ systemctl is-enabled valkey-server                     # disabled
 The host is ready. Continue **as the user** with
 [`01-user-setup`](../01-user-setup/): directory layout, wis2hauler binary,
 unit files and Valkey, the same on every distribution.
-
-## What was tested
-
-On 2026-12-08, in a Debian 13 container running systemd as PID 1 (arm64,
-not a real host): `apt install` (Valkey 8.1.1, aria2 1.37.0), disabling
-the packaged Valkey, creating the user, linger, and the user's units
-starting after a restart with nobody logged in (with `01-user-setup` done).
-
-Not tested: a real Debian or Ubuntu host or VM, Ubuntu at all, Debian 12
-backports, x64, the kernel settings and the firewall (the container shares
-its kernel with the Docker host).
