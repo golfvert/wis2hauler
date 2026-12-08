@@ -7,6 +7,7 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 ## [Unreleased]
 
 ### Docs
+- `docs/deployment.md` "Running without Docker" points to the systemd examples (`examples/systemd/`, `packaging/systemd/`) instead of a sample system unit in `/opt` and `/etc`; the binary, `geoip-data`, absolute `aria-download` and `TZ=UTC` notes stay for other supervisors.
 - Example compose files and `docs/deployment.md` use `ghcr.io/golfvert/wis2hauler:2026.12.3`; `examples/systemd/01-user-setup` installs release 2026.12.3.
 
 ## [2026.12.3] - 2026-12-08

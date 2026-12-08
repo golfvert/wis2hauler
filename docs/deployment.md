@@ -138,7 +138,17 @@ services:
 
 ## Running without Docker
 
-Nothing about wis2hauler requires a container. A compiled binary (either from the github repository ot built with the plain, non-musl target on the host's own libc) or `bun src/main.ts` directly both work fine on any machine with network access to Redis and aria2:
+Nothing about wis2hauler requires a container.
+
+**On Debian, Ubuntu, RHEL, Rocky, AlmaLinux or Fedora, follow the systemd examples.** They run wis2hauler, aria2 and Valkey as systemd user units of one ordinary user: only aria2 and Valkey come from the distribution, everything else (binary, configuration, downloads, logs, Valkey data, unit files) lives in that user's `$HOME`, and the units start at boot without anyone logged in (linger). In order:
+
+1. Prepare the host once, as root, for your distribution: [`00-host-preparation-debian`](../examples/systemd/00-host-preparation-debian/) (Debian, Ubuntu) or [`00-host-preparation-rhel`](../examples/systemd/00-host-preparation-rhel/) (RHEL, Rocky, AlmaLinux, Fedora).
+2. Set up the user: [`01-user-setup`](../examples/systemd/01-user-setup/), the same on every distribution (directory layout, binary, unit files, Valkey).
+3. Add a worker: [`02-single-node`](../examples/systemd/02-single-node/), Docker example 01 as one systemd worker.
+
+The unit files and config templates they use are in [`packaging/systemd/`](../packaging/systemd/): `wis2hauler@.service` and `aria2@.service` take the worker name (`global.worker`) as their instance, so each DOWNLOADER gets its own aria2, and `valkey.service` is shared by the workers on the host.
+
+**Anywhere else**, run the binary under whatever process supervisor you use (runit, pm2, ...). Take the plain `linux-x64` or `linux-arm64` binary from the GitHub release (the `-musl` ones are for Alpine and the Docker image), or build one, or run from source:
 
 ```bash
 bun build --compile src/main.ts --outfile wis2hauler
@@ -154,25 +164,9 @@ mkdir -p ./geoip-data
 tar -xzf geoip-data.tar.gz -C ./geoip-data
 ```
 
-No other role touches geoip-lite, so skip this entirely for `SUBSCRIBER`/`DOWNLOADER`/`CLEANER`/`REPLAYER`-only replicas.
+No other role touches geoip-lite, so skip this entirely for `SUBSCRIBER`/`DOWNLOADER`/`CLEANER`/`REPLAYER`-only replicas. (The systemd examples install it anyway.)
 
-Run it under whatever process supervisor you already use (systemd, runit, pm2, ...) — there's nothing wis2hauler-specific about that part. This is the deployment shape the config's own comments assume by default: one or two replicas per host, config files and logs living directly on disk, no container runtime in the loop at all.
-
-A systemd unit is typically the simplest option:
-
-```ini
-[Unit]
-Description=wis2hauler (worker3)
-After=network-online.target
-
-[Service]
-ExecStart=/opt/wis2hauler/wis2hauler /etc/wis2hauler/configuration.yml
-Restart=on-failure
-User=wis2hauler
-
-[Install]
-WantedBy=multi-user.target
-```
+Two things to get right outside Docker: `downloader.aria-download` must be the absolute path aria2 writes into (the configuration doesn't expand `$HOME` or `~`), and with `global.log.to: file` the hourly log files follow the process's time zone, so run it with `TZ=UTC` (see [logging](logging.md)).
 
 ---
 
