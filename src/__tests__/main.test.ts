@@ -34,10 +34,10 @@ function fakeLog() {
 	return { log, lines, sink };
 }
 
-// A fake MqttLike -- backs every fake connectMqtt/connectMqttBestEffort
+// A fake MqttLike -- backs every fake connectMqttBestEffort
 // below, so no test ever dials a real broker (main.ts's orchestrator
 // now opens every MQTT connection itself -- see its RoleRunners doc
-// comment on connectMqtt/connectMqttBestEffort being REQUIRED fields
+// comment on connectMqttBestEffort being a REQUIRED field
 // for exactly this reason).
 function fakeMqttLike(): MqttLike {
 	return {
@@ -81,7 +81,7 @@ function fakeProcessModeStore(initial: ProcessMode | null = null, replay: { glob
 // run.ts, replayer/run.ts, election/run.ts) needs live infrastructure
 // this test suite doesn't have, so the injected fakes just record that
 // they were called and resolve immediately, instead of actually
-// connecting to anything. connectMqtt/connectMqttBestEffort are faked
+// connecting to anything. connectMqttBestEffort is faked
 // the same way, via fakeMqttLike() above -- see main.ts's RoleRunners
 // doc comment. (The shared HTTP server itself is NOT injectable -- see
 // the fixture's 'http-port: 18723' -- so REPORTER/REPLAYER tests below
@@ -113,7 +113,6 @@ function fakeRunners() {
 		heartbeat: async (config, _log, signal, processUuid) => {
 			heartbeatCalls.push({ config, signal, processUuid });
 		},
-		connectMqtt: async () => fakeMqttLike(),
 		connectMqttBestEffort: async () => fakeMqttLike(),
 		processModeStore: () => fakeProcessModeStore(),
 		arbiter: async () => {},
@@ -216,7 +215,6 @@ describe('main', () => {
 			reporter: async () => {},
 			replayer: async () => {},
 			heartbeat: async () => {},
-			connectMqtt: async () => fakeMqttLike(),
 			connectMqttBestEffort: async () => fakeMqttLike(),
 		processModeStore: () => fakeProcessModeStore(),
 		arbiter: async () => {},
@@ -254,7 +252,6 @@ describe('main', () => {
 			reporter: async () => {},
 			replayer: async () => {},
 			heartbeat: async () => {},
-			connectMqtt: async () => fakeMqttLike(),
 			connectMqttBestEffort: async () => fakeMqttLike(),
 		processModeStore: () => fakeProcessModeStore(),
 		arbiter: async () => {},
@@ -288,7 +285,6 @@ describe('main', () => {
 			reporter: async () => {},
 			replayer: async () => {},
 			heartbeat: async () => {},
-			connectMqtt: async () => fakeMqttLike(),
 			connectMqttBestEffort: async () => fakeMqttLike(),
 		processModeStore: () => fakeProcessModeStore(),
 		arbiter: async () => {},

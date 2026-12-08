@@ -6,6 +6,13 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 
 ## [Unreleased]
 
+### Fixed
+- **A failing Global Broker no longer stops SUBSCRIBER** (ADR 0018). One broker that couldn't be reached at startup (here: `globalbroker.inmet.gov.br`'s TLS certificate expired on 2026-12-08) stopped the whole role, the healthy broker included, while the process kept running. Each Global Broker is now connected independently: a failure is logged once (`global-broker GB2 (...) unreachable, continuing without it (will keep retrying in the background): <reason>`), retried every 5 s, and subscribed as soon as it connects (`... connected`). The subscription gate no longer reports a subscription the broker hasn't acked.
+
+### Changed
+- **Expired Global Broker certificate drops the connection** (ADR 0018): an invalid certificate still allows no connection, and an open `mqtts://` connection is now dropped within a minute of its certificate (or one in its chain) expiring, then retried like any outage. Not with `verifycert: false`, not for `wss://` brokers.
+- **One Global Broker is enough**, with a config warning (`subscriber.global-broker: only one Global Broker (GB1) defined — no redundancy ...`).
+
 ### Removed
 - **Tracer** (`Tracer/`, the `wis2hauler-tracer` log-tracing CLI): not usable, removed from the repository and from the release workflow (no more `tracer-*` releases). `docs/logging.md` no longer refers to it. Existing `tracer-*` releases on GitHub are left as they are.
 

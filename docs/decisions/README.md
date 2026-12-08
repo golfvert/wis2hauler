@@ -27,3 +27,4 @@ Copy `template.md` for a new one; number sequentially.
 | 0015 | Apply runtime `subscribe` / `exclude` / `override` changes live | accepted |
 | 0016 | Make global replay work: shared replay-id, replay subscription, live topics | accepted |
 | 0017 | Replay the failover gap when the backup takes over | accepted |
+| 0018 | A failing Global Broker is retried, not fatal; an expired certificate drops it | accepted |

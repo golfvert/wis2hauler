@@ -16,11 +16,11 @@ The process entrypoint and orchestrator. Parses the CLI (`<config.yaml>`), loads
 
 - Builds the shared `RuntimeConfigStore` (per-process live state backing `GET /get`/`POST /set`) and the log sink.
 - Opens the **one** shared HTTP server for the process (always, regardless of active roles) and registers the admin routes on it.
-- Opens every MQTT connection this process needs itself, rather than letting each role open its own: `PUB1`/`PUB2` (local broker) once, shared between `SUBSCRIBER` and `DOWNLOADER` when both are active; `GB1`/`GB2` (global broker) inside `SUBSCRIBER`'s own try/catch, so a bad broker only fails that one role.
+- Opens every MQTT connection this process needs itself, rather than letting each role open its own: `PUB1`/`PUB2` (local broker) once, shared between `SUBSCRIBER` and `DOWNLOADER` when both are active; `GB1`/`GB2` (global broker) inside `SUBSCRIBER`'s own try/catch, in parallel; a broker that can't be reached is retried in the background and stops neither the role nor the other broker (ADR 0018).
 - Starts every active role's runner concurrently (`Promise.allSettled`, not a sequential chain, so an instance combining several roles runs all of them), plus the always-on heartbeat.
 - Wires a `SIGINT`/`SIGTERM` handler with a bounded 10-second shutdown grace period, so one hung teardown can't make Ctrl-C do nothing.
 
-The `RoleRunners` interface (which every role's `run*` function implements, plus `connectMqtt`/`connectMqttBestEffort`) is what makes this file's own tests possible without dialing real infrastructure: `defaultRunners` wires up the real implementations, and `main.test.ts` swaps in fakes that resolve immediately.
+The `RoleRunners` interface (which every role's `run*` function implements, plus `connectMqttBestEffort`) is what makes this file's own tests possible without dialing real infrastructure: `defaultRunners` wires up the real implementations, and `main.test.ts` swaps in fakes that resolve immediately.
 
 ## `src/config/` — loading, schema, validation
 
@@ -140,7 +140,7 @@ Translates `config/schema.ts`'s `LogConfig` (the static `global.log` section) in
 
 ### `src/mqtt/client.ts`
 
-The real `MqttLike`, backed by `mqtt.js`. `connectMqtt` (used for `SUBSCRIBER`'s GB1/GB2, which must fail loudly if unreachable) and `connectMqttBestEffort` (used for `PUB1`/`PUB2`, which must never block startup on an unreachable local broker — always resolves, never rejects) are the two connection primitives `main.ts` calls. Client ids are built as `<centre-id>-<worker>-<label>` so two roles sharing the same local broker never collide on client id (an MQTT broker disconnects whichever connection already held a given client id the moment a second one presents it — a real bug this project hit and fixed by making `main.ts` the sole owner of every connection).
+The real `MqttLike`, backed by `mqtt.js`. `connectMqttBestEffort` is the one connection primitive `main.ts` calls, for `SUBSCRIBER`'s GB1/GB2 and for `PUB1`/`PUB2`: it always resolves within its timeout, never rejects, logs each outage once and lets mqtt.js retry in the background (ADR 0018; GB1/GB2 used to go through a `connectMqtt` that rejected, which stopped the whole role). For global brokers it also drops an open `mqtts://` connection once the broker's certificate chain expires. `subscribe`/`unsubscribe` wait until the client is connected, so the subscription gate only reports what the broker acked. Client ids are built as `<centre-id>-<worker>-<label>` so two roles sharing the same local broker never collide on client id (an MQTT broker disconnects whichever connection already held a given client id the moment a second one presents it — a real bug this project hit and fixed by making `main.ts` the sole owner of every connection).
 
 ---
 

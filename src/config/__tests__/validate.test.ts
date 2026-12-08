@@ -394,3 +394,18 @@ describe('validateConfig — subscriber.mqtt.global-replay (ADR 0016)', () => {
 		expect(withGr('a/b').valid).toBe(false);
 	});
 });
+
+describe('validateConfig — subscriber.global-broker count (ADR 0018)', () => {
+	const ONE = 'subscriber.global-broker: only one Global Broker (GB1) defined — no redundancy: while it is unreachable nothing is received. Add a second one (GB2) from another centre';
+	test('one broker: valid, with a warning', () => {
+		const cfg = parseYaml(validYaml) as { subscriber: { 'global-broker': unknown[] } };
+		cfg.subscriber['global-broker'] = cfg.subscriber['global-broker'].slice(0, 1);
+		const result = validateConfig(cfg);
+		expect(result.errors).toEqual([]);
+		expect(result.valid).toBe(true);
+		expect(result.warnings).toContain(ONE);
+	});
+	test('two brokers: no warning', () => {
+		expect(validateConfig(parseYaml(validYaml)).warnings).not.toContain(ONE);
+	});
+});

@@ -94,6 +94,21 @@ describe('applySubscriptionGate: runtime subscribe list (ADR 0015)', () => {
 });
 
 describe('applySubscriptionGate: failures', () => {
+	test('startup (ADR 0018): connections start empty and are subscribed on the first tick, a broker that is down blocks no other', async () => {
+		const down = new FakeMqtt();
+		down.subscribe = () => new Promise(() => {}); // broker down: mqtt.js only acks once connected
+		const up = new FakeMqtt();
+		const { deps, clients, connections, lines } = setup({ subscribed: [], topics: [A, B], clients: [down, up] });
+
+		applySubscriptionGate(deps);
+		await flush();
+		expect(connections[0]!.pending).toBe(true);
+		expect(connections[0]!.subscribed).toEqual([]);
+		expect(clients[1]!.subscribedTopics).toEqual([A, B]);
+		expect(connections[1]!.subscribed).toEqual([A, B]);
+		expect(lines.log).toEqual([`SUBSCRIBER: GB2 subscribed 2 [${A}, ${B}] (subscribe list / global replay)`]);
+	});
+
 	test('a pending change on one connection blocks neither the other nor a second start', async () => {
 		const stuck = new FakeMqtt();
 		let stuckCalls = 0;

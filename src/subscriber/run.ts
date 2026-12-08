@@ -1,5 +1,6 @@
 // Top-level wiring for a live SUBSCRIBER role: subscribes the
-// configured subscribe list on each already-connected GB1/GB2 client,
+// configured subscribe list on each GB1/GB2 client (through the
+// subscription gate, whenever that client is connected -- ADR 0018),
 // wires each message through ingest.ts into the raw stream, and polls
 // the XREAD consumer loop (consumer.ts) every second until the given
 // AbortSignal fires, publishing through the already-connected
@@ -11,12 +12,13 @@
 // GB1/GB2 and PUB1/PUB2 connections. the maintainer's call ("main.ts being the
 // 'orchestrator' should manage all connection for both up and down"):
 // main() now opens every MQTT connection this process needs -- GB1/GB2
-// inside its own SUBSCRIBER try/catch (so a connect failure there
-// still only fails the SUBSCRIBER role, not the whole process), and
+// inside its own SUBSCRIBER try/catch (and, since ADR 0018, a broker
+// that can't be reached is retried in the background instead of
+// failing the role), and
 // PUB1/PUB2 ONCE, shared with DOWNLOADER when both roles are active on
 // the same replica (they used to each open their own, wasteful and
 // the root of a real client-id collision -- see mqtt/client.ts's
-// connectMqtt doc comment) -- and closes all of them once every role
+// connectMqttBestEffort doc comment) -- and closes all of them once every role
 // has settled. This runner just uses what it's handed.
 //
 // Wired field-for-field against nodered/flows.json's Subscriber tab:
@@ -153,8 +155,12 @@ export async function runSubscriber(
 	// receivedLog is, for the same reason.
 	const filterLog = logSink && gate ? createSourceLogger('Filter', logSink, gate, 'SUBSCRIBER') : undefined;
 
-	// ADR 0014: a replica starting into a halted instance does not
-	// subscribe at all; runSubscriptionGate below subscribes on 'run'.
+	// ADR 0018: nothing is subscribed here. Every connection starts with
+	// an empty list and runSubscriptionGate below subscribes it on its
+	// first tick (ADR 0014: not while halted). A connection whose broker
+	// is down stays pending there -- mqtt.js only acks once connected --
+	// without blocking the other connection, the consumer loop, or
+	// startup; it used to be awaited here, one connection after the other.
 	const qos = subscribeQos(sub.mqtt);
 	const startHalted = halted();
 	const startTopics = [...new Set(wantedTopics())];
@@ -163,8 +169,7 @@ export async function runSubscriber(
 	for (let i = 0; i < upstreamClients.length; i++) {
 		const label = `GB${i + 1}`;
 		const client = upstreamClients[i]!;
-		if (!startHalted) await client.subscribe(startTopics, qos);
-		gated.push({ label, client, subscribed: startHalted ? [] : startTopics, pending: false });
+		gated.push({ label, client, subscribed: [], pending: false });
 		const stats = createIngestStats();
 		const handler = createIngestHandler(
 			{
@@ -188,7 +193,7 @@ export async function runSubscriber(
 		log.log(
 			startHalted
 				? `SUBSCRIBER: ${label} not subscribed (process-mode halt)`
-				: `SUBSCRIBER: ${label} subscribed to ${startTopics.length - startReplay} subscribe pattern(s)${startReplay > 0 ? ` + ${startReplay} replay pattern(s)` : ''} at QoS ${qos}`,
+				: `SUBSCRIBER: ${label} subscribing to ${startTopics.length - startReplay} subscribe pattern(s)${startReplay > 0 ? ` + ${startReplay} replay pattern(s)` : ''} at QoS ${qos} (logged again once the broker acks)`,
 		);
 	}
 

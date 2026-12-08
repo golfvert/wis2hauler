@@ -24,7 +24,7 @@ import { runReporter } from './reporter/run.ts';
 import { runReplayer } from './replayer/run.ts';
 import { runHeartbeat } from './election/run.ts';
 import { runArbiter } from './arbiter/run.ts';
-import { connectMqtt, connectMqttBestEffort } from './mqtt/client.ts';
+import { connectMqttBestEffort, type BrokerKind } from './mqtt/client.ts';
 import type { MqttLike } from './mqtt/types.ts';
 import { createHttpServer, type HttpRouter } from './http/router.ts';
 import { RuntimeConfigStore } from './admin/runtime-store.ts';
@@ -77,13 +77,13 @@ export interface RoleRunners {
 	// the flows.json previous-node trace, session notes). Optional so
 	// every existing fake in main.test.ts (which only supplies 4 or 5
 	// positional args) keeps compiling unchanged.
-	// upstreamClients/publishClients: already-connected GB1/GB2 and
-	// PUB1/PUB2 clients -- main() is the orchestrator now (the maintainer:
+	// upstreamClients/publishClients: GB1/GB2 and PUB1/PUB2 clients,
+	// connected or still retrying in the background (ADR 0018) -- main() is the orchestrator now (the maintainer:
 	// "main.ts being the 'orchestrator' should manage all connection
 	// for both up and down"), so these runners no longer open or close
 	// any MQTT connection themselves; they only subscribe/publish/wire
-	// handlers on what they're handed. See connectMqtt/connectMqttBestEffort
-	// below for who actually opens these.
+	// handlers on what they're handed. See connectMqttBestEffort below
+	// for who actually opens these.
 	// halted: instance process-mode is 'halt' (ADR 0014) -- read off the
 	// local RuntimeConfigStore, kept in sync with Redis by
 	// ../admin/process-mode.ts's runProcessModeSync. live: that plus the
@@ -105,10 +105,9 @@ export interface RoleRunners {
 	// explicitly how a connection gets made. defaultRunners below
 	// supplies the real mqtt.js-backed implementations; tests supply
 	// stubs returning an in-memory MqttLike (see main.test.ts).
-	connectMqtt: (broker: BrokerConfig, label: string, clientId: string) => Promise<MqttLike>;
-	connectMqttBestEffort: (broker: BrokerConfig, label: string, clientId: string, log: Pick<typeof console, 'error'>, initialTimeoutMs?: number) => Promise<MqttLike>;
+	connectMqttBestEffort: (broker: BrokerConfig, label: string, clientId: string, log: Pick<typeof console, 'log' | 'error'>, kind: BrokerKind, initialTimeoutMs?: number) => Promise<MqttLike>;
 	// Instance-wide process-mode store (ADR 0014). Required for the same
-	// reason as connectMqtt: a test must say explicitly that it doesn't
+	// reason as connectMqttBestEffort: a test must say explicitly that it doesn't
 	// want a real Redis.
 	// Also holds the instance replay state (ADR 0016) on the same connection.
 	processModeStore: (config: Config) => InstanceStateStore;
@@ -122,7 +121,6 @@ export const defaultRunners: RoleRunners = {
 	replayer: runReplayer,
 	heartbeat: runHeartbeat,
 	arbiter: runArbiter,
-	connectMqtt,
 	connectMqttBestEffort,
 	processModeStore: (config) => new IoredisProcessModeStore(createRedisConnection(config.global.redis)),
 };
@@ -324,7 +322,7 @@ export async function main(
 	// role opened its own independent connection to the very same
 	// broker, which was both wasted (two sockets for one outcome) and
 	// the root of a real client-id collision risk (see mqtt/client.ts's
-	// connectMqtt doc comment): the MQTT spec has a broker disconnect
+	// connectMqttBestEffort doc comment): the MQTT spec has a broker disconnect
 	// whichever connection already held a given client-id the moment a
 	// second one presents it. main() is the orchestrator now (the maintainer:
 	// "main.ts being the 'orchestrator' should manage all connection
@@ -342,7 +340,7 @@ export async function main(
 		for (let i = 0; i < localBrokers.length; i++) {
 			const label = `PUB${i + 1}`;
 			mainLog.log(`orchestrator: connecting to ${label} (${localBrokers[i]!.broker})`);
-			const client = await runners.connectMqttBestEffort(localBrokers[i]!, label, `${mqttClientIdBase}-${label}`, mainLog);
+			const client = await runners.connectMqttBestEffort(localBrokers[i]!, label, `${mqttClientIdBase}-${label}`, mainLog, 'local-broker');
 			publishClients.push(client);
 		}
 	}
@@ -478,24 +476,23 @@ export async function main(
 				subscriberLog.log('SUBSCRIBER role starting.');
 				const upstreamClients: MqttLike[] = [];
 				try {
-					// GB1/GB2 -- connected here, inside SUBSCRIBER's own
-					// try/catch, on purpose: connectMqtt CAN reject (an
-					// unresolvable broker hostname, an auth failure), and
-					// that must only fail the SUBSCRIBER role-promise, same
-					// as every other failure this role can have -- not the
-					// whole process and not any other role (see this
-					// function's own header comment on why every role gets
-					// its own try/catch, found live from exactly this class
-					// of failure).
+					// GB1/GB2 (ADR 0018): opened in parallel with
+					// connectMqttBestEffort, which never rejects. A broker
+					// that can't be reached (expired certificate, DNS,
+					// outage, bad credentials) is logged once and retried
+					// in the background; it must not stop the role, nor the
+					// other broker. runSubscriber subscribes each connection
+					// independently, whenever it comes up.
 					const sub = config.subscriber;
 					if (!sub) throw new Error('SUBSCRIBER role active without a subscriber: config section (validation should have caught this)');
-					for (let i = 0; i < sub['global-broker'].length; i++) {
-						const label = `GB${i + 1}`;
-						const broker = sub['global-broker'][i]!;
-						mainLog.log(`orchestrator: connecting to ${label} (${broker.broker})`);
-						const client = await runners.connectMqtt(broker, label, `${mqttClientIdBase}-${label}`);
-						upstreamClients.push(client);
-					}
+					const clients = await Promise.all(
+						sub['global-broker'].map((broker, i) => {
+							const label = `GB${i + 1}`;
+							mainLog.log(`orchestrator: connecting to ${label} (${broker.broker})`);
+							return runners.connectMqttBestEffort(broker, label, `${mqttClientIdBase}-${label}`, mainLog, 'global-broker');
+						}),
+					);
+					upstreamClients.push(...clients);
 					await runners.subscriber(config, subscriberLog, signal, upstreamClients, publishClients, logSink, runtimeStore, subscriberLive);
 					subscriberLog.log('SUBSCRIBER role stopped.');
 				} catch (err) {

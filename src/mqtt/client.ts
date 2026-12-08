@@ -18,14 +18,25 @@ import type { BrokerConfig } from '../config/schema.ts';
 import type { MqttLike } from './types.ts';
 import { DEFAULT_SUBSCRIBE_QOS } from '../config/schema.ts';
 
-function wrapMqttClient(client: MqttClient): MqttLike {
+function wrapMqttClient(client: MqttClient, onEnd?: () => void): MqttLike {
+	// ADR 0018: SUBSCRIBE/UNSUBSCRIBE wait until the client is connected.
+	// Sent while offline, mqtt.js adds the topic to its resubscribe list
+	// and the queued packet fails with "Connection closed" on the next
+	// failed attempt; a retry then hits mqtt.js's "already in the
+	// resubscribe list" shortcut and is acked at once without anything
+	// sent -- so the subscription gate logged "GB2 subscribed" for a
+	// broker that was down. Waiting keeps the gate's change pending (one
+	// per connection, no retry loop) until the broker really acks.
+	const whenConnected = (): Promise<void> => (client.connected ? Promise.resolve() : new Promise((res) => client.once('connect', () => res())));
 	return {
-		subscribe(topics, qos = DEFAULT_SUBSCRIBE_QOS) {
+		async subscribe(topics, qos = DEFAULT_SUBSCRIBE_QOS) {
+			await whenConnected();
 			return new Promise((res, rej) => {
 				client.subscribe([...topics], { qos }, (err) => (err ? rej(err) : res()));
 			});
 		},
-		unsubscribe(topics) {
+		async unsubscribe(topics) {
+			await whenConnected();
 			return new Promise((res, rej) => {
 				client.unsubscribe([...topics], (err) => (err ? rej(err) : res()));
 			});
@@ -68,6 +79,7 @@ function wrapMqttClient(client: MqttClient): MqttLike {
 			// It also stops mqtt.js's own reconnect loop, so a
 			// connectMqttBestEffort client that's mid-retry in the
 			// background stops cleanly too.
+			onEnd?.();
 			return new Promise((res) => client.end(true, {}, () => res()));
 		},
 	};
@@ -188,52 +200,39 @@ function buildMqttClient(broker: BrokerConfig, clientId: string, extraOpts: Pick
 	return new MqttClient((client) => browserStreamBuilder(client, wsOpts), wsOpts);
 }
 
-// GB1/GB2 (Subscriber's actual upstream data source) -- blocking until
-// connected is the right behavior here: there is nothing useful for
-// Subscriber to do without it, so it retries forever (reconnectPeriod)
-// and the caller awaits that.
+// Every MQTT connection this process opens: GB1/GB2 (SUBSCRIBER's
+// global-broker upstreams) and PUB1/PUB2 (global.local-broker, the
+// publish-only outcome sinks shared by SUBSCRIBER and DOWNLOADER).
+// main.ts is the ONLY caller -- it owns every MQTT connection, opening
+// PUB1/PUB2 once and handing the same client instances to whichever of
+// SUBSCRIBER/DOWNLOADER are active, rather than each role dialing its
+// own (see main.ts's RoleRunners doc comment).
 //
-// `label` is a role tag for log lines only (e.g. "GB1", "PUB2") --
-// see connectMqttBestEffort's logOutageOnce below. `clientId` is the
-// actual MQTT client id put on the wire; per the maintainer's request ("use the
-// centre-id - worker name"), the caller (main.ts -- see its
-// DELIBERATE CHANGE, 2026-09-12 comment) builds it from
-// `${centre-id}-${worker}`, plus this connection's own `label`
-// appended for uniqueness. That suffix isn't optional: a replica can
-// run SUBSCRIBER with two GB brokers (GB1/GB2), and PUB1/PUB2 is
-// shared with DOWNLOADER when both are active on the SAME replica --
-// `centre-id-worker` alone would hand two simultaneous connections to
-// the same broker the identical client id -- the MQTT spec has the
-// broker disconnect whichever connection held that id first, so the
-// two connections would fight each other in an endless kick/reconnect
-// loop. Keeping `label` in the id (GB1 vs GB2, PUB1 vs PUB2) keeps
-// every connection this process opens unique per broker. main.ts is
-// now the ONLY caller of connectMqtt/connectMqttBestEffort -- it owns
-// every MQTT connection this process makes, opening PUB1/PUB2 once
-// and handing the same client instances to whichever of SUBSCRIBER/
-// DOWNLOADER are active, rather than each role dialing its own (see
-// main.ts's RoleRunners doc comment).
-export function connectMqtt(broker: BrokerConfig, label: string, clientId: string): Promise<MqttLike> {
-	return new Promise((resolve, reject) => {
-		const client = buildMqttClient(broker, clientId, {});
-
-		client.once('connect', () => resolve(wrapMqttClient(client)));
-		client.once('error', (err) => reject(err));
-	});
-}
-
-// PUB1/PUB2 (global.local-broker) -- these are publish-only outcome
-// sinks (cache/monitor topic republish, cleaner-report notifications),
-// not required for the subscribe/download loop itself to run. Used by
-// both DOWNLOADER and SUBSCRIBER's run.ts. Unlike connectMqtt above,
-// this must NEVER block its caller indefinitely, whether the broker
-// can't be reached at all yet, or was reachable and then dropped --
-// observed live (the maintainer, 2026-09-10): an unreachable local-broker
-// hostname (a Docker Compose service name not resolvable from a
-// natively-run process, the same class of issue as the aria-url fix)
-// left DOWNLOADER/SUBSCRIBER stuck forever at "connecting to PUB1",
-// never reaching the actual consumer loop, so nothing ever got
-// downloaded and nothing was ever logged.
+// `label` is a role tag for log lines only (e.g. "GB1", "PUB2").
+// `clientId` is the actual MQTT client id put on the wire; per the
+// maintainer's request ("use the centre-id - worker name"), main.ts
+// builds it from `${centre-id}-${worker}`, plus this connection's own
+// `label` appended for uniqueness. That suffix isn't optional: a
+// replica can run SUBSCRIBER with two GB brokers, and PUB1/PUB2 is
+// shared with DOWNLOADER on the same replica -- `centre-id-worker`
+// alone would hand two simultaneous connections to the same broker the
+// identical client id, and the MQTT spec has the broker disconnect
+// whichever connection held that id first: an endless kick/reconnect
+// loop.
+//
+// This must NEVER block its caller indefinitely, nor fail it, whether
+// the broker can't be reached at all yet, or was reachable and then
+// dropped:
+//   - local brokers, observed live (the maintainer, 2026-09-10): an
+//     unreachable local-broker hostname (a Docker Compose service name
+//     not resolvable from a natively-run process) left DOWNLOADER/
+//     SUBSCRIBER stuck forever at "connecting to PUB1", never reaching
+//     the consumer loop, so nothing was downloaded or logged.
+//   - global brokers, ADR 0018 (2026-12-08): GB1/GB2 used to go through a
+//     connectMqtt that rejected on the first error. When INMET's TLS
+//     certificate expired, that one rejection stopped the whole
+//     SUBSCRIBER role, healthy meteo.fr connection included, while the
+//     process kept running (so no supervisor restarted it).
 //
 // Design: this always resolves with a usable MqttLike, within
 // `initialTimeoutMs` (bounded by mqtt.js's own connectTimeout and our
@@ -242,21 +241,107 @@ export function connectMqtt(broker: BrokerConfig, label: string, clientId: strin
 // with null, never left hanging. If the broker isn't up yet, that's
 // logged once and the caller proceeds with a client that currently
 // can't publish (see wrapMqttClient's publish() guard above, which
-// fails fast rather than queuing forever). reconnectPeriod stays at
+// fails fast rather than queuing forever; a SUBSCRIBE is remembered by
+// mqtt.js and sent once connected). reconnectPeriod stays at
 // the normal 5000ms *after* the initial wait, so mqtt.js keeps
 // retrying in the background indefinitely -- no code here has to poll
 // or retry anything itself, and publish() simply starts working again
 // on its own once the broker becomes reachable (client.connected flips
 // back to true). Each new outage (first failure, or a later drop) logs
-// exactly one error, not one per 5s retry attempt.
-const DEFAULT_LOCAL_BROKER_CONNECT_TIMEOUT_MS = 5000;
+// exactly one error, not one per 5s retry attempt, and the connection
+// that ends it logs one line too.
+const DEFAULT_CONNECT_TIMEOUT_MS = 5000;
+
+// GLOBAL-BROKER CERTIFICATE WATCH (ADR 0018, the Maintainer, 2026-12-08:
+// "when the cert is invalid, the connection should not be possible and
+// an existing one must be dropped"). TLS checks the certificate only
+// during the handshake, so a connection opened before the broker's
+// certificate (or one in its chain) expired would otherwise keep
+// running. On every connect, this reads the earliest expiry in the
+// peer's chain; once it has passed, the connection is dropped. mqtt.js
+// then reconnects, the new handshake fails (rejectUnauthorized), and
+// connectMqttBestEffort logs and retries it like any other outage.
+// Checked every CERT_WATCH_INTERVAL_MS, so the drop happens at most that
+// long after the expiry. Only for mqtts:// -- a wss:// connection goes
+// through the global WebSocket (see BUN COMPATIBILITY above), which
+// doesn't expose the peer certificate.
+export const CERT_WATCH_INTERVAL_MS = 60_000;
+
+/** The subset of node:tls's PeerCertificate this needs. */
+export interface PeerCertificateLike {
+	valid_to?: string;
+	fingerprint256?: string;
+	issuerCertificate?: PeerCertificateLike;
+}
+
+/** Earliest `valid_to` (epoch ms) across the chain, or undefined when there is no usable certificate. */
+export function chainExpiry(peer: PeerCertificateLike | undefined): number | undefined {
+	let earliest: number | undefined;
+	const seen = new Set<string>();
+	let cert = peer;
+	// A self-signed root is its own issuer: stop on a repeated fingerprint.
+	while (cert?.valid_to) {
+		const key = cert.fingerprint256 ?? cert.valid_to;
+		if (seen.has(key)) break;
+		seen.add(key);
+		const t = Date.parse(cert.valid_to);
+		if (!Number.isNaN(t) && (earliest === undefined || t < earliest)) earliest = t;
+		cert = cert.issuerCertificate;
+	}
+	return earliest;
+}
+
+/** What startCertificateWatch needs from an MqttClient (a fake in tests). */
+export interface WatchedClient {
+	connected: boolean;
+	stream?: unknown;
+	on(event: 'connect', handler: () => void): unknown;
+}
+
+export interface CertificateWatchOptions {
+	/** Prefix for the log line, e.g. "global-broker GB2 (mqtts://...)". */
+	name: string;
+	log: Pick<typeof console, 'error'>;
+	/** Called after the connection is dropped. */
+	onDrop?: () => void;
+	now?: () => number;
+	intervalMs?: number;
+}
+
+function peerCertificate(stream: unknown): PeerCertificateLike | undefined {
+	const s = stream as { getPeerCertificate?: (detailed: boolean) => PeerCertificateLike } | undefined;
+	return typeof s?.getPeerCertificate === 'function' ? s.getPeerCertificate(true) : undefined;
+}
+
+/** Drops the connection once its certificate chain has expired. Returns a function that stops the watch. */
+export function startCertificateWatch(client: WatchedClient, opts: CertificateWatchOptions): () => void {
+	const now = opts.now ?? Date.now;
+	let expiry: number | undefined;
+	client.on('connect', () => {
+		expiry = chainExpiry(peerCertificate(client.stream));
+	});
+	const timer = setInterval(() => {
+		if (expiry === undefined || !client.connected || now() < expiry) return;
+		opts.log.error(`${opts.name} certificate expired at ${new Date(expiry).toISOString()}, dropping the connection`);
+		expiry = undefined;
+		(client.stream as { destroy?: () => void } | undefined)?.destroy?.();
+		opts.onDrop?.();
+	}, opts.intervalMs ?? CERT_WATCH_INTERVAL_MS);
+	(timer as { unref?: () => void }).unref?.();
+	return () => clearInterval(timer);
+}
+
+
+/** Which config section a broker comes from; used in log lines only. */
+export type BrokerKind = 'global-broker' | 'local-broker';
 
 export function connectMqttBestEffort(
 	broker: BrokerConfig,
 	label: string,
 	clientId: string,
-	log: Pick<typeof console, 'error'>,
-	initialTimeoutMs: number = DEFAULT_LOCAL_BROKER_CONNECT_TIMEOUT_MS,
+	log: Pick<typeof console, 'log' | 'error'>,
+	kind: BrokerKind,
+	initialTimeoutMs: number = DEFAULT_CONNECT_TIMEOUT_MS,
 ): Promise<MqttLike> {
 	return new Promise((resolve) => {
 		let settledInitial = false;
@@ -264,7 +349,20 @@ export function connectMqttBestEffort(
 
 		const client = buildMqttClient(broker, clientId, { connectTimeout: initialTimeoutMs });
 
-		const wrapper = wrapMqttClient(client);
+		// ADR 0018: an expired certificate drops an open global-broker
+		// connection. Not when the config turned verification off.
+		const stopWatch =
+			kind === 'global-broker' && (broker.verifycert ?? true)
+				? startCertificateWatch(client, {
+						name: `${kind} ${label} (${broker.broker})`,
+						log,
+						onDrop: () => {
+							loggedCurrentOutage = true; // the drop is this outage's log line
+						},
+					})
+				: undefined;
+
+		const wrapper = wrapMqttClient(client, stopWatch);
 
 		const finishInitialWait = () => {
 			if (settledInitial) return;
@@ -276,7 +374,7 @@ export function connectMqttBestEffort(
 		const logOutageOnce = (reason: string) => {
 			if (loggedCurrentOutage) return;
 			loggedCurrentOutage = true;
-			log.error(`local-broker ${label} (${broker.broker}) unreachable, continuing without it (will keep retrying in the background): ${reason}`);
+			log.error(`${kind} ${label} (${broker.broker}) unreachable, continuing without it (will keep retrying in the background): ${reason}`);
 		};
 
 		const timer = setTimeout(() => {
@@ -285,6 +383,7 @@ export function connectMqttBestEffort(
 		}, initialTimeoutMs);
 
 		client.on('connect', () => {
+			if (loggedCurrentOutage) log.log(`${kind} ${label} (${broker.broker}) connected`);
 			loggedCurrentOutage = false; // recovered -- the next drop gets its own log line
 			finishInitialWait();
 		});

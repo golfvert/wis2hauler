@@ -116,7 +116,12 @@ Required iff `SUBSCRIBER` is in `global.roles`.
 
 ### `subscriber.global-broker` — required
 
-Up to two WIS2 Global Brokers, wired to `GB1`/`GB2`. Messages from GB1 are processed immediately; GB2 messages are deliberately delayed 2 seconds before deduplication, so that when the same notification arrives on both, the GB1 copy wins and the GB2 copy is dropped as a duplicate. If GB1 is unreachable, GB2 still works on its own. Same broker object shape as `global.local-broker`.
+Up to two WIS2 Global Brokers, wired to `GB1`/`GB2`. Messages from GB1 are processed immediately; GB2 messages are deliberately delayed 2 seconds before deduplication, so that when the same notification arrives on both, the GB1 copy wins and the GB2 copy is dropped as a duplicate. Same broker object shape as `global.local-broker`.
+
+One broker is enough to run, but the config check then warns that there is no redundancy: while that broker is unreachable, nothing is received. Each broker is connected independently (ADR 0018):
+
+- A broker that can't be reached (DNS, outage, wrong credentials, invalid TLS certificate) doesn't stop SUBSCRIBER or the other broker. It is logged once, `global-broker GB2 (...) unreachable, continuing without it (will keep retrying in the background): <reason>`, retried every 5 s, and subscribed as soon as it connects (`global-broker GB2 (...) connected`, then `SUBSCRIBER: GB2 subscribed ...`).
+- An invalid certificate never allows a connection (unless `verifycert: false`). An open `mqtts://` connection is dropped once the broker's certificate, or one in its chain, expires (checked every minute): `global-broker GB2 (...) certificate expired at <time>, dropping the connection`. Not for `wss://` brokers, whose WebSocket transport doesn't expose the certificate.
 
 ### `subscriber.weight-sources` / `subscriber.weight-delay-seconds` / `subscriber.weight-delay-max-seconds` — optional
 

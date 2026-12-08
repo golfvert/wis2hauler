@@ -180,6 +180,8 @@ export function validateConfig(input: unknown): ValidationResult {
 			const brokers = s['global-broker'] as unknown[];
 			brokers.forEach((b, i) => checkBroker(b, `subscriber.global-broker[${i}]`, warnings, errors));
 			if (brokers.length > 2) warnings.push('subscriber.global-broker: more than 2 brokers defined — only GB1 and GB2 are wired in the flow');
+			// ADR 0018: one broker is a valid setup, but without redundancy.
+			if (brokers.length === 1) warnings.push('subscriber.global-broker: only one Global Broker (GB1) defined — no redundancy: while it is unreachable nothing is received. Add a second one (GB2) from another centre');
 		}
 
 		if (isObject(s.mqtt)) {

@@ -17,7 +17,7 @@
 // opens PUB1/PUB2 ONCE, shared with SUBSCRIBER when both roles are
 // active on the same replica (they used to each open their own,
 // wasteful and the root of a real client-id collision -- see mqtt/
-// client.ts's connectMqtt doc comment) -- and closes them once every
+// client.ts's connectMqttBestEffort doc comment) -- and closes them once every
 // role has settled. This runner just publishes through what it's
 // handed.
 import { createHash, randomUUID } from 'node:crypto';
