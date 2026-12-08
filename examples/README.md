@@ -1,11 +1,19 @@
 # Examples
 
-Runnable deployment examples for wis2hauler, ordered from the simplest
-possible setup to a fully redundant, horizontally-scaled architecture.
-Each one is a self-contained Docker Compose stack (wis2hauler + aria2 +
-a Redis-compatible store, plus whatever else that example adds) with its
-own `configuration.yml` and a README explaining what it demonstrates,
-what's different from the previous step, and how to run it.
+Runnable deployment examples for wis2hauler, grouped by how the processes are
+run:
+
+- **[`docker/`](docker/)**: each example is a self-contained Docker
+  Compose stack (wis2hauler + aria2 + a Redis-compatible store, plus
+  whatever else that example adds).
+- **`systemd/`** *(planned)*: the same programs run directly on a
+  Debian/Ubuntu host under systemd, without Docker.
+
+Inside each directory the examples are numbered from `01`, ordered from
+the simplest possible setup to a fully redundant, horizontally-scaled
+architecture. Each has its own `configuration.yml` and a README
+explaining what it demonstrates, what's different from the previous
+step, and how to run it.
 
 These exist to be read *and* run: clone the repo, `cd` into an example,
 bring it up, and watch it actually subscribe and download against the
@@ -20,26 +28,26 @@ necessarily deployment maturity — later examples build on concepts
 (splitting roles across processes, Redis Cluster, replica redundancy)
 introduced by earlier ones.
 
-## Examples
+## Docker examples (`docker/`)
 
-1. **[`01-single-node`](01-single-node/)** — one wis2hauler process
+1. **[`01-single-node`](docker/01-single-node/)** — one wis2hauler process
    running `SUBSCRIBER,DOWNLOADER,CLEANER,REPORTER`, one standalone
    Redis/Valkey, one aria2. No `global.local-broker` configured, so
    nothing is republished — files are downloaded, sit in `./downloads`,
    and are cleaned up after `cleaner.keep-in-cache` elapses. The
    minimum viable deployment described in the main README.
-2. **[`02-split-roles`](02-split-roles/)** — SUBSCRIBER/CLEANER/REPORTER
+2. **[`02-split-roles`](docker/02-split-roles/)** — SUBSCRIBER/CLEANER/REPORTER
    and DOWNLOADER separated into two processes sharing one Redis, so
    MQTT ingest and download orchestration no longer compete for the
    same process. Also adds a second subscribed topic and a bigger
    aria2, with the two scaled together deliberately (see that
    example's own README).
-3. **[`03-split-queues`](03-split-queues/)** — two independent
+3. **[`03-split-queues`](docker/03-split-queues/)** — two independent
    queue pipelines (own SUBSCRIBER + DOWNLOADER each) rather than one
    SUBSCRIBER covering several topics. Its own phases add redundancy
    with broker diversity for both queues, then publish over real TLS
    (Traefik + Let's Encrypt DNS-01 via Infomaniak).
-4. **[`04-master-backup`](04-master-backup/)** — example 01 on two
+4. **[`04-master-backup`](docker/04-master-backup/)** — example 01 on two
    hosts, each with its own Valkey (no cluster), paired by the `ARBITER`
    role as a static master/backup: host B stays halted while host A is
    healthy, takes over when it fails (and replays the gap through the

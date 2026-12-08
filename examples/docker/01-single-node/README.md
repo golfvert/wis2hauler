@@ -33,7 +33,7 @@ republished anywhere — downloaded files are just written to
 `./downloads` and left there (until CLEANER removes them) for whatever
 you point at that directory externally. This is a perfectly normal,
 non-degraded deployment shape, not a stripped-down one — see
-[`../../docs/configuration-and-roles.md`](../../docs/configuration-and-roles.md#globallocal-broker--optional)
+[`docs/configuration-and-roles.md`](../../../docs/configuration-and-roles.md#globallocal-broker--optional)
 for what changes once you *do* add a local broker (the next example in
 this series).
 

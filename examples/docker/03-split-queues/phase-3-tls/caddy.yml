@@ -1,4 +1,4 @@
-# Kept separate from wis2hauler.yml -- see examples/02-split-roles's
+# Kept separate from wis2hauler.yml -- see examples/docker/02-split-roles's
 # phase-2-publish/README.md for the reasoning. NOT published to the
 # host on its own this time (contrast with phase-2-publish's caddy.yml)
 # -- Traefik is the only way in, terminating TLS in front of it. See

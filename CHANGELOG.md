@@ -10,6 +10,7 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 - **Tracer** (`Tracer/`, the `wis2hauler-tracer` log-tracing CLI): not usable, removed from the repository and from the release workflow (no more `tracer-*` releases). `docs/logging.md` no longer refers to it. Existing `tracer-*` releases on GitHub are left as they are.
 
 ### Docs
+- `examples/` split by how the processes are run: the four Docker Compose examples moved to `examples/docker/` (01-04, unchanged apart from paths); `examples/systemd/` is planned for the non-Docker install. Links in README, docs and the examples updated.
 - README: Authors section (architecture, concept and Node-RED original by Remy Giraud / golfvert; code written by Claude); `package.json` `author`; `.mailmap`.
 - Example compose files and `docs/deployment.md` use `ghcr.io/golfvert/wis2hauler:2026.12.2`.
 - The master/backup (ARBITER) setup section moved from `docs/deployment.md` to `docs/configuration-and-roles.md` ("Master/backup on two hosts (ARBITER)"), unchanged; links updated.

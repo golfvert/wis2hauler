@@ -62,7 +62,7 @@ examples/**/valkey-data/
 examples/**/letsencrypt/
 
 # ...but DO keep the .env.example templates documenting required
-# secrets (e.g. examples/03-split-queues/phase-3-tls/.env.example) --
+# secrets (e.g. examples/docker/03-split-queues/phase-3-tls/.env.example) --
 # .env.* above would otherwise exclude them too.
 !examples/**/.env.example
 

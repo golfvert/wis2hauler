@@ -22,7 +22,7 @@ must instead be **different** on each (`sub` / `downloader` here) —
 it's the per-instance identity used in Redis key names and the
 leader-election heartbeat; two instances sharing a worker name corrupt
 each other's state. See
-[`../../docs/configuration-and-roles.md`](../../docs/configuration-and-roles.md#globalworker--required)
+[`docs/configuration-and-roles.md`](../../../docs/configuration-and-roles.md#globalworker--required)
 and the `global.queue` entry just above it.
 
 This is the same split that lets either side scale or fail
@@ -41,7 +41,7 @@ whole point of this split, though, is that they don't have to be —
 two different hosts, as long as both reach the same Redis (and
 `wis2hauler-downloader` reaches its own aria2). That's the shape
 the later, full-redundant example in this series works towards
-(see [`../README.md`](../README.md) for the planned list).
+(see [`examples/README.md`](../../README.md) for the planned list).
 
 ### A second subscribed topic
 
@@ -61,7 +61,7 @@ moves from `200` to `300` — each for a different reason, not just
 "bigger everywhere":
 
 - `aria-inqueue` is wis2hauler's own backpressure knob (see
-  [`downloader.aria-inqueue`](../../docs/configuration-and-roles.md#downloaderaria-inqueue--required)
+  [`downloader.aria-inqueue`](../../../docs/configuration-and-roles.md#downloaderaria-inqueue--required)
   in the docs) — the max number of downloads this instance will have
   queued or in-flight with aria2 at once. It has to stay in a sane
   range relative to `CONCURRENT_DOWNLOADS`, or one becomes the

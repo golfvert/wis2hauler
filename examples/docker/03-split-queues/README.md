@@ -24,7 +24,7 @@ the alternative.
 ### Only one CLEANER, not one per queue
 
 `global.queue` is required whenever `CLEANER` is active (see
-[`global.queue`](../../docs/configuration-and-roles.md#globalqueue--required-when-subscriber-downloader-or-cleaner-is-active)),
+[`global.queue`](../../../docs/configuration-and-roles.md#globalqueue--required-when-subscriber-downloader-or-cleaner-is-active)),
 which might suggest `sub-2` needs its own `cleaner:` section too. It
 doesn't: CLEANER's actual file-deletion sweep (`src/cleaner/sweep.ts`,
 `gc.ts`) never reads `queue` at all — it works across every downloaded

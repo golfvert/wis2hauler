@@ -28,7 +28,7 @@ global:
     - broker: mqtt://mosquitto:1883
 ```
 
-Per [`global.local-broker`](../../../docs/configuration-and-roles.md#globallocal-broker--optional):
+Per [`global.local-broker`](../../../../docs/configuration-and-roles.md#globallocal-broker--optional):
 with this set, SUBSCRIBER's publish-only outcomes and DOWNLOADER's
 completion notifications both get republished to it — where the base
 example silently skipped that step entirely (no local broker
@@ -50,7 +50,7 @@ host).
 ### `downloader.download-url` — now required, and served by Caddy
 
 Setting `local-broker` makes `download-url` required too (see
-[`downloader.download-url`](../../../docs/configuration-and-roles.md#downloaderdownload-url--required-only-when-globallocal-broker-is-configured) —
+[`downloader.download-url`](../../../../docs/configuration-and-roles.md#downloaderdownload-url--required-only-when-globallocal-broker-is-configured) —
 with nothing to republish to, it was optional; with something to
 republish to, DOWNLOADER needs a real URL to build the republished
 WNM's link from). `Caddyfile` here just serves `./downloads` (the exact
@@ -67,7 +67,7 @@ notification — a real public hostname, not `localhost`.
 ### Not included here: Caddy → REPORTER stats webhook
 
 REPORTER also exposes `POST /caddy` (see
-[`docs/source-overview.md`](../../../docs/source-overview.md)'s
+[`docs/source-overview.md`](../../../../docs/source-overview.md)'s
 `caddy.ts` entry) — a webhook that, if Caddy's access log is shipped to
 it as `[{"client_ip": "...", "uri": "..."}]`, feeds per-file/per-country
 download stats into REPORTER's metrics. This example doesn't wire that

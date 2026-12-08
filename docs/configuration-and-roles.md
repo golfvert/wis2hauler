@@ -403,7 +403,7 @@ These three are "active-standby": every instance carrying one of them runs the s
 
 ### Master/backup on two hosts (ARBITER)
 
-For redundancy without a shared Redis: two complete instances, one per host, each with its own Redis and its own replicas, plus one replica carrying `ARBITER` on each side (ADR 0014). Config: [`arbiter`](#arbiter). Runnable example: [`examples/04-master-backup`](../examples/04-master-backup/).
+For redundancy without a shared Redis: two complete instances, one per host, each with its own Redis and its own replicas, plus one replica carrying `ARBITER` on each side (ADR 0014). Config: [`arbiter`](#arbiter). Runnable example: [`examples/docker/04-master-backup`](../examples/docker/04-master-backup/).
 
 ```
 host A (master)                               host B (backup)

@@ -1,4 +1,4 @@
-# Separate compose file, same reasoning as examples/02-split-roles's
+# Separate compose file, same reasoning as examples/docker/02-split-roles's
 # phase-3-traefik: fronts caddy (and terminates real TLS this time)
 # without touching any of this phase's other compose files. Uses the
 # file provider (./dynamic/) rather than Docker-label discovery, same
