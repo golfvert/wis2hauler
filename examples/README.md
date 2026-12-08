@@ -77,5 +77,11 @@ introduced by earlier ones.
 2. **[`02-single-node`](systemd/02-single-node/)**: Docker example 01 as
    a systemd install, one worker (`wis2hauler@worker`, `aria2@worker`) on
    a host set up by 00 and 01. Download only, nothing republished.
+3. **[`03-single-node-redundant`](systemd/03-single-node-redundant/)**:
+   still one host, but two workers running SUBSCRIBER (each on its own
+   pair of Global Brokers; they also carry CLEANER and REPORTER, one
+   primary each by leader election) and two running DOWNLOADER, each
+   with its own aria2 on its own RPC port. Any one worker can stop
+   without interrupting the service.
 
 These lists are updated as each example is built.

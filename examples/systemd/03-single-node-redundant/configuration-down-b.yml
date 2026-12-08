@@ -1,0 +1,35 @@
+# examples/systemd/03-single-node-redundant: down-b, one of the two
+# downloaders, with its own aria2 (aria2@down-b, RPC port 6801). Goes to
+# ~/config/down-b/configuration.yml, chmod 600. The README's setup commands
+# replace /home/wis2 with your $HOME and fill in this downloader's aria2
+# secret.
+global:
+  roles: DOWNLOADER
+  # Also the systemd instance name (wis2hauler@down-b, aria2@down-b) and the
+  # directory name.
+  worker: down-b
+  # Same queue as the subscribers: both downloaders join one consumer
+  # group and share the downloads between them.
+  queue: queue
+  redis:
+    mode: "single"
+    nodes:
+      - "127.0.0.1:6379"
+  log:
+    level: info
+    to: file
+    dir: "logs/down-b"
+  http-port: 8083
+  centre-id: "my-cache"
+  global-cache: false
+
+downloader:
+  # rpc-secret from ~/config/down-b/aria2.conf
+  aria-secret: CHANGE_ME_ARIA
+  # rpc-listen-port from ~/config/down-b/aria2.conf: each downloader talks to
+  # its own aria2 only.
+  aria-url: ws://127.0.0.1:6801/jsonrpc
+  aria-inqueue: 200
+  # Exactly aria2@down-b's download directory, as an absolute path.
+  aria-download: /home/wis2/downloads/down-b
+  rename-to: "topic"

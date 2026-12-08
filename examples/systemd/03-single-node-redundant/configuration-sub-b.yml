@@ -1,0 +1,41 @@
+# examples/systemd/03-single-node-redundant: sub-b, one of the two
+# subscribers. Goes to ~/config/sub-b/configuration.yml, chmod 600. The
+# README's setup commands need nothing filled in.
+global:
+  # CLEANER and REPORTER run on both subscribers; leader election keeps
+  # one of each active, and the other takes over if it goes away.
+  roles: SUBSCRIBER,CLEANER,REPORTER
+  # Also the systemd instance name (wis2hauler@sub-b) and the directory name.
+  worker: sub-b
+  # Shared by all four workers: one Redis stream, one consumer group.
+  queue: queue
+  redis:
+    mode: "single"
+    nodes:
+      - "127.0.0.1:6379"
+  log:
+    level: info
+    to: file
+    # Relative to the unit's working directory, the user's $HOME.
+    dir: "logs/sub-b"
+  # One port per worker on this host.
+  http-port: 8081
+  centre-id: "my-cache"
+  global-cache: false
+
+subscriber:
+  # Each subscriber uses a different pair of Global Brokers, so that one
+  # broker or network path going down never takes out both.
+  global-broker:
+    - broker: mqtts://wis2broker.globaldata.nws.noaa.gov
+      username: everyone
+      password: everyone
+    - broker: mqtts://gb.wis.cma.cn
+      username: everyone
+      password: everyone
+  mqtt:
+    subscribe: [ "cache/a/wis2/jp-jma-gts-to-wis2/#" ]
+    exclude: [ "+/+/+/+/+/+/+/experimental/#" ]
+
+cleaner:
+  keep-in-cache: 600  # seconds a file stays before it is deleted

@@ -6,6 +6,9 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 
 ## [Unreleased]
 
+### Added
+- **`examples/systemd/03-single-node-redundant`:** one host, two workers running SUBSCRIBER (`sub-a`, `sub-b`, different Global Broker pairs; both also carry CLEANER and REPORTER, one primary each by leader election) and two running DOWNLOADER (`down-a`, `down-b`), each with its own aria2 (`aria2@down-a` on RPC port 6800, `aria2@down-b` on 6801). Tested in a Debian 13 systemd container with release 2026.12.3: both downloaders shared the downloads; with `down-a` stopped, `down-b` downloaded alone; with `sub-b` (holding the REPORTER primary) stopped, `sub-a` took over the REPORTER primary within 15 s and downloads continued.
+
 ### Changed
 - **systemd install: Valkey without a password.** `packaging/systemd/valkey.conf` no longer sets `requirepass`; Valkey listens on 127.0.0.1 only. The systemd example configurations drop `global.redis.password` and the READMEs drop the password steps. Existing installs from 2026.12.3 keep working as they are; to switch, remove `requirepass` from `~/config/valkey/valkey.conf` and `password:` from each worker's configuration, then restart.
 
