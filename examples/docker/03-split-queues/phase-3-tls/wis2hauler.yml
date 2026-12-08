@@ -7,7 +7,7 @@
 services:
 
   sub-1-a:
-    image: ghcr.io/golfvert/wis2hauler:2026.12.2
+    image: ghcr.io/golfvert/wis2hauler:2026.12.3
     user: "1000:1000"
     volumes:
       - ./configuration-sub-1-a.yml:/configuration.yml:ro
@@ -18,7 +18,7 @@ services:
     networks: [wis2hauler]
 
   sub-1-b:
-    image: ghcr.io/golfvert/wis2hauler:2026.12.2
+    image: ghcr.io/golfvert/wis2hauler:2026.12.3
     user: "1000:1000"
     volumes:
       - ./configuration-sub-1-b.yml:/configuration.yml:ro
@@ -29,7 +29,7 @@ services:
     networks: [wis2hauler]
 
   down-1-a:
-    image: ghcr.io/golfvert/wis2hauler:2026.12.2
+    image: ghcr.io/golfvert/wis2hauler:2026.12.3
     user: "1000:1000"
     volumes:
       - ./configuration-down-1-a.yml:/configuration.yml:ro
@@ -41,7 +41,7 @@ services:
     networks: [wis2hauler]
 
   down-1-b:
-    image: ghcr.io/golfvert/wis2hauler:2026.12.2
+    image: ghcr.io/golfvert/wis2hauler:2026.12.3
     user: "1000:1000"
     volumes:
       - ./configuration-down-1-b.yml:/configuration.yml:ro
@@ -77,7 +77,7 @@ services:
     networks: [wis2hauler]
 
   sub-2-a:
-    image: ghcr.io/golfvert/wis2hauler:2026.12.2
+    image: ghcr.io/golfvert/wis2hauler:2026.12.3
     user: "1000:1000"
     volumes:
       - ./configuration-sub-2-a.yml:/configuration.yml:ro
@@ -88,7 +88,7 @@ services:
     networks: [wis2hauler]
 
   sub-2-b:
-    image: ghcr.io/golfvert/wis2hauler:2026.12.2
+    image: ghcr.io/golfvert/wis2hauler:2026.12.3
     user: "1000:1000"
     volumes:
       - ./configuration-sub-2-b.yml:/configuration.yml:ro
@@ -99,7 +99,7 @@ services:
     networks: [wis2hauler]
 
   down-2-a:
-    image: ghcr.io/golfvert/wis2hauler:2026.12.2
+    image: ghcr.io/golfvert/wis2hauler:2026.12.3
     user: "1000:1000"
     volumes:
       - ./configuration-down-2-a.yml:/configuration.yml:ro
@@ -111,7 +111,7 @@ services:
     networks: [wis2hauler]
 
   down-2-b:
-    image: ghcr.io/golfvert/wis2hauler:2026.12.2
+    image: ghcr.io/golfvert/wis2hauler:2026.12.3
     user: "1000:1000"
     volumes:
       - ./configuration-down-2-b.yml:/configuration.yml:ro

@@ -49,7 +49,7 @@ Take the plain `linux-x64` or `linux-arm64` binary (`uname -m`: `x86_64` or
 Alpine and the Docker image.
 
 ```bash
-V=2026.12.2        # the release to install
+V=2026.12.3        # the release to install
 ARCH=x64           # or arm64
 mkdir -p ~/bin/$V
 cd ~/bin/$V
