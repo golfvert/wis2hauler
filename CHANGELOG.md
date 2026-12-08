@@ -4,7 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions are `YYYY.M.X`
 
 Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, so they are terse. Decisions behind them are in `docs/decisions/`. From now on, add an entry with each change.
 
-## [Unreleased]
+## [2026.12.3] - 2026-12-08
 
 ### Fixed
 - **A failing Global Broker no longer stops SUBSCRIBER** (ADR 0018). One broker that couldn't be reached at startup (here: `globalbroker.inmet.gov.br`'s TLS certificate expired on 2026-12-08) stopped the whole role, the healthy broker included, while the process kept running. Each Global Broker is now connected independently: a failure is logged once (`global-broker GB2 (...) unreachable, continuing without it (will keep retrying in the background): <reason>`), retried every 5 s, and subscribed as soon as it connects (`... connected`). The subscription gate no longer reports a subscription the broker hasn't acked.
