@@ -53,27 +53,25 @@ services:
     networks: [wis2hauler]
 
   aria2-1-a:
-    image: golfvert/aria2:1.0.7
+    image: golfvert/aria2:1.0.8
     environment:
       - TZ=Europe/Paris
       - RPC_SECRET=secret
       - CONCURRENT_DOWNLOADS=32
       - CONNECTIONS_PER_SERVER=16
       - MAX_TRIES=2
-      - QUIET=false
     volumes:
       - ./downloads:/downloads
     networks: [wis2hauler]
 
   aria2-1-b:
-    image: golfvert/aria2:1.0.7
+    image: golfvert/aria2:1.0.8
     environment:
       - TZ=Europe/Paris
       - RPC_SECRET=secret
       - CONCURRENT_DOWNLOADS=32
       - CONNECTIONS_PER_SERVER=16
       - MAX_TRIES=2
-      - QUIET=false
     volumes:
       - ./downloads:/downloads
     networks: [wis2hauler]
@@ -125,27 +123,25 @@ services:
     networks: [wis2hauler]
 
   aria2-2-a:
-    image: golfvert/aria2:1.0.7
+    image: golfvert/aria2:1.0.8
     environment:
       - TZ=Europe/Paris
       - RPC_SECRET=secret
       - CONCURRENT_DOWNLOADS=32
       - CONNECTIONS_PER_SERVER=16
       - MAX_TRIES=2
-      - QUIET=false
     volumes:
       - ./downloads:/downloads
     networks: [wis2hauler]
 
   aria2-2-b:
-    image: golfvert/aria2:1.0.7
+    image: golfvert/aria2:1.0.8
     environment:
       - TZ=Europe/Paris
       - RPC_SECRET=secret
       - CONCURRENT_DOWNLOADS=32
       - CONNECTIONS_PER_SERVER=16
       - MAX_TRIES=2
-      - QUIET=false
     volumes:
       - ./downloads:/downloads
     networks: [wis2hauler]

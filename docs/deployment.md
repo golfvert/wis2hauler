@@ -76,14 +76,13 @@ services:
       - wis2hauler
 
   aria2:
-    image: golfvert/aria2:1.0.7
+    image: golfvert/aria2:1.0.8
     environment:
       - TZ=Europe/Paris
       - RPC_SECRET=secret
       - CONCURRENT_DOWNLOADS=32
       - CONNECTIONS_PER_SERVER=12
       - MAX_TRIES=5
-      - QUIET=false
     volumes:
       - ./downloads:/downloads
     networks:

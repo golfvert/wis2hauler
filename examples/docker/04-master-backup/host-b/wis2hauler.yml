@@ -13,16 +13,15 @@ services:
       - wis2hauler
 
   aria2:
-    image: golfvert/aria2:1.0.7
+    image: golfvert/aria2:1.0.8
     environment:
       - TZ=Europe/Paris
       - RPC_SECRET=secret
       - CONCURRENT_DOWNLOADS=16
       - CONNECTIONS_PER_SERVER=12
       - MAX_TRIES=5
-      - QUIET=false
-      - UID=1000               # or use different uid/gid - should be based on the user (uid/gid) running the container on a linux host
-      - GID=1000
+      - PUID=1000               # or use different uid/gid - should be based on the user (uid/gid) running the container on a linux host
+      - PGID=1000
     volumes:
       - ./downloads:/downloads
     networks:
