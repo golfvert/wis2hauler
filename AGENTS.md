@@ -37,3 +37,12 @@ Before calling anything done: typecheck and tests both pass, and say so. Redis c
 - Debug-only work on hot paths must be gated by `SourceLogger.debugEnabled()`; `log.level: debug` must be the only switch (ADR 0006).
 - Default `global.log.level` is `info`; use the per-role runtime override for short traces (ADR 0009).
 - A DOWNLOADER and its aria2 are always a 1:1 pair. `max-connection-per-server` is per aria2 process with no fleet-wide cap (ADR 0007, 0008).
+
+## Examples and the systemd install (Maintainer decisions)
+
+- systemd install: everything in the user's `$HOME` (user units with linger), nothing in `/var`, `/opt` or `/etc`. Only aria2 and Valkey come from the distribution (apt, or dnf with EPEL).
+- Valkey has no password: no `requirepass`, no `global.redis.password` in examples. It binds 127.0.0.1 only; for two hosts use bind, `protected-mode no` and the firewall.
+- Example READMEs never contain a "What was tested" section; that goes in commits, ADRs or the CHANGELOG.
+- No text duplicated across example READMEs: shared steps live in one place (e.g. `examples/systemd/01-user-setup`) and are linked.
+- SUBSCRIBER has no leader. Only CLEANER, REPORTER and REPLAYER elect a primary. Name the worker (`sub-a`) and the role separately, never "the subscriber leader".
+- Ask the Maintainer before adding a new example.

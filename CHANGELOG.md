@@ -7,6 +7,7 @@ Entries up to 2026.10.1 were reconstructed on 2026-10-25 from commit messages, s
 ## [Unreleased]
 
 ### Docs
+- `AGENTS.md`: Maintainer decisions for the examples and the systemd install (userspace only, Valkey without password, no test reports in example READMEs, no duplicated text, SUBSCRIBER has no leader).
 - Example compose files and `docs/deployment.md` use `ghcr.io/golfvert/wis2hauler:2026.12.4`; `examples/systemd/01-user-setup` installs release 2026.12.4.
 
 ## [2026.12.4] - 2026-12-08
